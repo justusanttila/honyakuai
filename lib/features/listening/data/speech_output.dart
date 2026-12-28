@@ -4,8 +4,8 @@ import 'package:read_aloud/read_aloud.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../../services/app_logger.dart';
-import '../../../services/background_work.dart';
 import '../domain/listening_settings.dart';
+import 'phone_player.dart' show PhonePlayer;
 
 /// Makes a text into speech and plays it.
 abstract class SpeechOutput {
@@ -61,8 +61,8 @@ abstract class SpeechOutput {
 /// The last ten minutes or so stay in memory, whichever voice read them:
 /// going back is immediate, and a service isn't paid for them twice.
 ///
-/// While a voice plays, the screen stays on, and Android keeps the app going
-/// when the user turns it off.
+/// While a voice plays, the screen stays on. When the user turns it off, the
+/// player on Android keeps the app going ([PhonePlayer]).
 class VoiceOutput implements SpeechOutput {
   VoiceOutput({
     required Future<ModelStore> Function() store,
@@ -176,24 +176,24 @@ class VoiceOutput implements SpeechOutput {
     Stream<SpokenSentence> sentences, {
     required void Function(SpokenSentence) onStart,
   }) async {
-    _keepGoing(true);
+    _keepScreenOn(true);
     try {
       await _player.play(sentences, onStart: onStart, waitsForMaking: false);
     } finally {
-      _keepGoing(false);
+      _keepScreenOn(false);
     }
   }
 
   @override
   void pause() {
     _player.pause();
-    _keepGoing(false);
+    _keepScreenOn(false);
   }
 
   @override
   void resume() {
     _player.resume();
-    _keepGoing(true);
+    _keepScreenOn(true);
   }
 
   @override
@@ -227,16 +227,9 @@ class VoiceOutput implements SpeechOutput {
     }
   }
 
-  void _keepGoing(bool on) {
-    if (on) {
-      BackgroundWork.instance.hold(this, 'Reading aloud');
-    } else {
-      BackgroundWork.instance.release(this);
-    }
-    unawaited(
-      WakelockPlus.toggle(enable: on).catchError((Object e, StackTrace st) {
-        AppLogger().e('Keeping the screen on failed', error: e, stackTrace: st);
-      }),
-    );
-  }
+  void _keepScreenOn(bool on) => unawaited(
+    WakelockPlus.toggle(enable: on).catchError((Object e, StackTrace st) {
+      AppLogger().e('Keeping the screen on failed', error: e, stackTrace: st);
+    }),
+  );
 }

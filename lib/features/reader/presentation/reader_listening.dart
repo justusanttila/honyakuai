@@ -32,6 +32,10 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// null in it for a book without a series.
   Future<WordLearning?>? _names;
 
+  /// Android's player for the voice, and whether it has the book's cover.
+  late final _player = PhonePlayer(onPressed: _playerPressed);
+  bool _hasCover = false;
+
   /// The chapters whose words were looked at, each once while the reader is
   /// open, and what the user said when asked about them.
   final _wordsSeen = <String>{};
@@ -170,6 +174,12 @@ mixin _Listening on ConsumerState<ReaderView> {
       if (!mounted || names == null || asks == false) return;
       // Of a chapter after this one nothing is asked before the user agreed.
       if (asks == null && !first) return;
+      // Nor while nobody sees the question, as when a chapter is chosen on
+      // the lock screen.
+      final view = WidgetsBinding.instance.lifecycleState;
+      if (asks == null && view != null && view != AppLifecycleState.resumed) {
+        return;
+      }
       final ai = ref.read(aiServiceProvider);
       final chapter = '${text.chapter} ${text.isComplete}';
       if (ai == null || !_wordsSeen.add(chapter)) return;
@@ -243,7 +253,68 @@ mixin _Listening on ConsumerState<ReaderView> {
         voice.failed ? snacks.error(message) : snacks.info(message);
       }
     }
+    _showPlayer();
     setState(() {});
+  }
+
+  /// Shows the book in Android's player. A sample of a voice isn't one.
+  void _showPlayer() {
+    if (!PhonePlayer.supported) return;
+    final voice = _listening;
+    final book = _state._book;
+    final chapter = voice?.chapter;
+    final at = chapter == null ? -1 : book?.indexOfKey(chapter) ?? -1;
+    if (voice == null || !voice.isOn || at < 0) {
+      _player.hide();
+      _hasCover = false;
+      return;
+    }
+    final title = book!.chapters[at].title;
+    _player.show((
+      title: title.isEmpty ? book.title : title,
+      book: book.title,
+      playing: voice.isGoing,
+      nextChapter: voice.hasNextChapter,
+    ));
+    if (!_hasCover) {
+      _hasCover = true;
+      unawaited(_showCover());
+    }
+  }
+
+  Future<void> _showCover() async {
+    final store = ref.read(bookImageStoreProvider);
+    try {
+      final book = await store.db.booksDao.getBook(widget.bookId);
+      final cover = book == null ? null : await store.coverOf(book);
+      if (mounted) _player.setCover(cover?.picture.bytes);
+    } catch (e) {
+      AppLogger().w('The player has no cover', error: e);
+    }
+  }
+
+  void _playerPressed(PhonePlayerButton button) {
+    final voice = _listening;
+    if (!mounted || voice == null || !voice.isOn) {
+      _player.hide();
+      return;
+    }
+    switch (button) {
+      case PhonePlayerButton.play:
+        if (!voice.isGoing) _toggleVoice();
+      case PhonePlayerButton.pause:
+        if (voice.isGoing) voice.pause();
+      case PhonePlayerButton.stop:
+        unawaited(voice.stop());
+      case PhonePlayerButton.previous:
+        _moveVoice(voice.previous);
+      case PhonePlayerButton.next:
+        _moveVoice(voice.next);
+      case PhonePlayerButton.previousChapter:
+        _moveVoice(voice.previousChapter);
+      case PhonePlayerButton.nextChapter:
+        _moveVoice(voice.nextChapter);
+    }
   }
 
   /// Whether the reader is doing something with the page, or it is moving.
@@ -397,19 +468,15 @@ mixin _Listening on ConsumerState<ReaderView> {
     );
   }
 
-  /// The app went out of view. iOS stops it there, and Android too unless it
-  /// may work in the background: the voice would break off mid-word.
+  /// The app went out of view. iOS stops it there, and the voice would break
+  /// off mid-word; on Android the player keeps it going.
   void _listeningHidden() {
-    final goesOn = switch (defaultTargetPlatform) {
-      TargetPlatform.iOS => false,
-      TargetPlatform.android => BackgroundWork.instance.enabled,
-      _ => true,
-    };
-    if (!goesOn) _listening?.pause();
+    if (defaultTargetPlatform == TargetPlatform.iOS) _listening?.pause();
   }
 
   void _endListening() {
     _comingAlong?.cancel();
+    _player.hide();
     _listening?.removeListener(_voiceChanged);
     _listening?.dispose();
     _listening = null;

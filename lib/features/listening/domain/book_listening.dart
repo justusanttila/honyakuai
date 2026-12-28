@@ -68,8 +68,7 @@ class BookListening extends ChangeNotifier {
   /// Called with a chapter's text before it is read, to learn how the names
   /// in it are said. The voice waits for it at the start ([first]); a later
   /// chapter is handed over while the one before it is read.
-  final Future<void> Function(ListeningText text, {required bool first})?
-  learn;
+  final Future<void> Function(ListeningText text, {required bool first})? learn;
 
   ListeningStatus _status = ListeningStatus.off;
   ListeningStatus get status => _status;
@@ -139,10 +138,22 @@ class BookListening extends ChangeNotifier {
     return (chapter: current.text.chapter, block: block, offset: offset);
   }
 
+  /// The chapter being read, or about to be. Null while a sample is.
+  String? get chapter => _current?.text.chapter ?? _startsIn;
+  String? _startsIn;
+
+  /// Whether a pause was asked for before the first word came.
+  bool _pausesAtStart = false;
+
+  /// Whether the voice speaks, or will as soon as it can.
+  bool get isGoing =>
+      isOn && _status != ListeningStatus.paused && !_pausesAtStart;
+
   /// Reads from [from] on: from the sentence that has it, or with [page],
   /// for the top of a page, from the first one that starts there.
   Future<void> start(ListeningPlace from, {bool page = false}) {
     _current = null;
+    _startsIn = from.chapter;
     return _play(
       (run) => _sentences(run, from.chapter, (text) {
         return page
@@ -156,6 +167,7 @@ class BookListening extends ChangeNotifier {
   /// see whether the device keeps up. Listening to the book ends.
   Future<void> tryVoice(String sample) {
     _current = null;
+    _startsIn = null;
     _spoken = _madeIn = Duration.zero;
     return _play((run) => _read(run, sample));
   }
@@ -164,6 +176,7 @@ class BookListening extends ChangeNotifier {
     final run = ++_run;
     _message = null;
     _failed = false;
+    _pausesAtStart = false;
     _status = ListeningStatus.preparing;
     notifyListeners();
     try {
@@ -284,6 +297,10 @@ class BookListening extends ChangeNotifier {
     }
     if (_status == ListeningStatus.preparing) {
       _status = ListeningStatus.playing;
+      if (_pausesAtStart) {
+        _pausesAtStart = false;
+        pause();
+      }
     }
     _look();
     notifyListeners();
@@ -294,7 +311,14 @@ class BookListening extends ChangeNotifier {
     if (_status == ListeningStatus.playing) onMoved?.call();
   }
 
+  /// Before the first word it waits with that one, so that a call coming in
+  /// meanwhile isn't spoken over.
   void pause() {
+    if (_status == ListeningStatus.preparing && !_pausesAtStart) {
+      _pausesAtStart = true;
+      notifyListeners();
+      return;
+    }
     if (_status != ListeningStatus.playing) return;
     output.pause();
     _status = ListeningStatus.paused;
@@ -302,13 +326,50 @@ class BookListening extends ChangeNotifier {
   }
 
   void resume() {
+    if (_pausesAtStart) {
+      _pausesAtStart = false;
+      notifyListeners();
+      return;
+    }
     if (_status != ListeningStatus.paused) return;
     output.resume();
     _status = ListeningStatus.playing;
     notifyListeners();
   }
 
-  void toggle() => _status == ListeningStatus.paused ? resume() : pause();
+  void toggle() => isGoing ? pause() : resume();
+
+  /// The chapter after the one being read, unless it isn't translated.
+  String? get _nextChapter {
+    final now = book();
+    final at = now?.indexOfKey(chapter ?? '') ?? -1;
+    final next = at < 0 ? null : now!.chapters.elementAtOrNull(at + 1);
+    return next == null || next.isMissing ? null : next.key;
+  }
+
+  bool get hasNextChapter => _nextChapter != null;
+
+  void nextChapter() {
+    if (_nextChapter case final next?) _startChapter(next);
+  }
+
+  /// Goes to the start of the chapter, or from there to the one before.
+  void previousChapter() {
+    final now = book();
+    final at = now?.indexOfKey(chapter ?? '') ?? -1;
+    if (at < 0) return;
+    final current = _current;
+    final before = at == 0 ? null : now!.chapters[at - 1];
+    final goesBack =
+        (current == null ||
+            current.text.sentenceBefore(current.start) == null) &&
+        before != null &&
+        !before.isMissing;
+    _startChapter(now!.chapters[goesBack ? at - 1 : at].key);
+  }
+
+  void _startChapter(String key) =>
+      unawaited(start((chapter: key, block: 0, offset: 0)));
 
   /// Goes to the sentence after the one being read.
   void next() {
@@ -380,6 +441,8 @@ class BookListening extends ChangeNotifier {
     _watch = null;
     _places.clear();
     _current = null;
+    _startsIn = null;
+    _pausesAtStart = false;
     _message = message;
     _failed = failed;
     _status = ListeningStatus.off;

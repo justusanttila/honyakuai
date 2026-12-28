@@ -9,6 +9,7 @@ import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+import 'package:honyakuai/features/listening/data/phone_player.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:read_aloud/read_aloud.dart';
@@ -392,6 +393,115 @@ void main() {
     expect(find.text('That was the end of the book.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
     await unmount(tester);
+  });
+
+  group('the player of the phone', () {
+    late List<MethodCall> sent;
+
+    setUp(() {
+      sent = [];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(PhonePlayer.channel, (call) async {
+            sent.add(call);
+            return null;
+          });
+    });
+    tearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(PhonePlayer.channel, null),
+    );
+
+    Future<void> press(WidgetTester tester, String button) =>
+        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          PhonePlayer.channel.name,
+          PhonePlayer.channel.codec.encodeMethodCall(MethodCall(button)),
+          (_) {},
+        );
+
+    Map<Object?, Object?> shown() =>
+        sent.lastWhere((call) => call.method == 'show').arguments
+            as Map<Object?, Object?>;
+
+    testWidgets('shows the chapter while the book is read, and its buttons '
+        'work', (tester) async {
+      final db = (await tester.runAsync(readerDatabase))!;
+      addTearDown(db.close);
+      await pump(tester, db);
+      await tester.tap(listen);
+      await settle(tester);
+      expect(shown(), {
+        'title': 'Opening',
+        'book': '本',
+        'playing': true,
+        'nextChapter': true,
+      });
+      expect(sent.where((call) => call.method == 'cover'), hasLength(1));
+
+      await press(tester, 'pause');
+      expect(speech.log.last, 'pause');
+      expect(shown()['playing'], isFalse);
+      // Android asks again when headphones are pulled out.
+      await press(tester, 'pause');
+      expect(shown()['playing'], isFalse);
+      await press(tester, 'play');
+      expect(speech.log.last, 'resume');
+      await press(tester, 'next');
+      await settle(tester);
+      expect(speech.said.last, startsWith('Paragraph 1 of'));
+      await press(tester, 'stop');
+      await settle(tester);
+      expect(sent.last.method, 'hide');
+      await unmount(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('goes on to another chapter with the screen off, without a '
+        'question nobody sees', (tester) async {
+      speech.strange = ['chapter'];
+      final db = (await tester.runAsync(readerDatabase))!;
+      addTearDown(db.close);
+      await tester.runAsync(() async {
+        await db.seedBook(
+          'book',
+          title: '本',
+          projectId: await db.projectsDao.createProject('Saga'),
+        );
+      });
+      await pump(tester, db, ai: QueueBackend([]));
+      await tester.tap(listen);
+      await settle(tester);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      // No frame is drawn from here on.
+      await press(tester, 'nextChapter');
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.idle();
+      }
+      expect(speech.said.last, 'Second');
+      expect(shown()['title'], 'Second');
+      expect(shown()['nextChapter'], isFalse);
+
+      for (final state in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await settle(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('The second chapter begins.'), findsOneWidget);
+      await unmount(tester);
+      expect(sent.last.method, 'hide');
+    });
   });
 
   group('words the voice doesn’t know', () {

@@ -7,6 +7,8 @@
          import going with the screen off. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Reading aloud (ListeningService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -44,6 +46,13 @@
             android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="true"
+            android:exported="false" />
+        <!-- Reading aloud in Android's player. Swiping the app away ends it
+             (onTaskRemoved). -->
+        <service
+            android:name=".ListeningService"
+            android:foregroundServiceType="mediaPlayback"
+            android:stopWithTask="false"
             android:exported="false" />
         <receiver
             android:name="com.pravera.flutter_foreground_task.service.RebootReceiver"

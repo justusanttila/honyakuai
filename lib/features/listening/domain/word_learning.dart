@@ -151,9 +151,12 @@ class WordLearning {
       else if (saved.symbols.isNotEmpty)
         'the listener found this wrong: ${saved.symbols}',
     ].join('; ');
-    final found = await _ask([word], model, {
-      WordReadings.keyOf(saved.word): wish,
-    }, null);
+    final found = await _ask(
+      [word],
+      model,
+      {WordReadings.keyOf(saved.word): wish},
+      null,
+    );
     if (found.isEmpty) return false;
     await db.transaction(() async {
       await db.wordReadingsDao.remove(saved.id);

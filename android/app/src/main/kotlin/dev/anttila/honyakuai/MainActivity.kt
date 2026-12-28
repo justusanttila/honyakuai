@@ -3,6 +3,7 @@ package dev.anttila.honyakuai
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -53,6 +54,7 @@ class MainActivity : FlutterActivity() {
         val older = current?.get()
         if (older != null && older !== this && !older.isFinishing) {
             // Its own task goes with it, so recents keep one HonyakuAI.
+            replacedAt = SystemClock.elapsedRealtime()
             if (older.taskId == taskId) older.finish() else older.finishAndRemoveTask()
         }
         current = WeakReference(this)
@@ -110,6 +112,10 @@ class MainActivity : FlutterActivity() {
         engine.dartExecutor.executeDartEntrypoint(
             DartExecutor.DartEntrypoint.createDefault(),
         )
+        ListeningPlayer.attach(
+            context.applicationContext,
+            engine.dartExecutor.binaryMessenger,
+        )
         cache.put(ENGINE_ID, engine)
         return engine
     }
@@ -157,16 +163,25 @@ class MainActivity : FlutterActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private companion object {
-        const val ENGINE_ID = "honyakuai_main"
-        const val VOLUME_CHANNEL = "honyakuai/volume_keys"
-        const val KEYBOARD_SETTLE_MS = 600L
+    companion object {
+        /**
+         * Whether a new activity has just taken over from an older one,
+         * whose task Android then reports as swiped away.
+         */
+        fun replacedJustNow(): Boolean =
+            replacedAt > 0 && SystemClock.elapsedRealtime() - replacedAt < 3000L
+
+        private var replacedAt = 0L
+
+        private const val ENGINE_ID = "honyakuai_main"
+        private const val VOLUME_CHANNEL = "honyakuai/volume_keys"
+        private const val KEYBOARD_SETTLE_MS = 600L
 
         // Kept with the engine rather than the activity: a new activity
         // attached to the running engine still knows the reader holds them.
-        var volumeKeysTaken = false
+        private var volumeKeysTaken = false
 
         // The activity that has the engine now.
-        var current: WeakReference<MainActivity>? = null
+        private var current: WeakReference<MainActivity>? = null
     }
 }

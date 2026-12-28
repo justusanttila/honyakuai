@@ -120,6 +120,40 @@ void main() {
       listening.dispose();
     });
 
+    test('goes to the start of the chapter, then to the one before', () async {
+      unawaited(listening.start((chapter: 'c1', block: 3, offset: 0)));
+      await settle();
+      expect(listening.hasNextChapter, isTrue);
+      listening.nextChapter();
+      expect(listening.chapter, 'c2');
+      await settle();
+      expect(speech.said.last, 'Four slept.');
+      expect(listening.hasNextChapter, isFalse);
+      listening.previousChapter();
+      await settle();
+      expect(listening.words!.chapter, 'c1');
+      final start = speech.said.last;
+      listening.next();
+      await settle();
+      expect(speech.said.last, isNot(start));
+      listening.previousChapter();
+      await settle();
+      expect(speech.said.last, start);
+      listening.dispose();
+    });
+
+    test('paused before the first word, it waits there', () async {
+      unawaited(listening.start((chapter: 'c1', block: 3, offset: 0)));
+      listening.pause();
+      expect(listening.isGoing, isFalse);
+      await settle();
+      expect(listening.status, ListeningStatus.paused);
+      expect(speech.log, contains('pause'));
+      listening.toggle();
+      expect(listening.status, ListeningStatus.playing);
+      listening.dispose();
+    });
+
     test('goes back to where sentences read together began', () async {
       speech.together = true;
       unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));

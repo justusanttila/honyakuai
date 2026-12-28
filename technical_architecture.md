@@ -879,6 +879,16 @@ keeps the last ten minutes or so of audio (`SpeechMemory`), and going back
 starts where a piece that was read began (`_heard`), so it finds that audio:
 the voice is there at once, and a service isn't paid twice.
 
+**Android's player.** While the book is read, `PhonePlayer`
+(listening/data/phone_player.dart) keeps Android's own player up to date:
+the notification drawer, the lock screen and headphone buttons.
+`ListeningService.kt` holds the media session in a foreground service of type
+`mediaPlayback`, which keeps the voice going out of view, pauses it for calls,
+other apps' audio and pulled out headphones, and sends each button to Dart.
+Android draws the player and takes its colours from the book's cover, or from
+the app's icon without one. The app has no Android tests: the service was
+tried with Robolectric when it was made.
+
 **Unknown words.** The voice on the device guesses words its dictionary
 lacks. `WordLearning` (listening/domain/word_learning.dart) has the readings
 saved for the book's series, asks the translating model for the missing ones
@@ -903,9 +913,8 @@ Pages the voice turns count as read. What stands in stacked quotes is said by
 two or three voices together (`ListeningSettings.crowd`), and a service is
 paid for each. While it reads, the volume buttons set the
 volume, the space bar pauses, the screen stays on (`wakelock_plus`), and
-Android keeps the app going through `BackgroundWork`; without that, and on
-iOS, it pauses when the app goes out of view. There are no lock screen
-controls yet.
+Android's player keeps the app going; on iOS it pauses when the app goes out
+of view.
 
 ONNX Runtime needs iOS 16 and macOS 14, which sets the app's lowest versions.
 The plugins are in every build, beta or not.
