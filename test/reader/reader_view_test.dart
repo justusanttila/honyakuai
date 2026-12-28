@@ -1501,6 +1501,73 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('applying an edit to the selected words leaves the page moved up '
+      'as it was', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final pages = find.byType(PageView);
+    final backend = QueueBackend([]);
+    await pump(tester, db, bars: false, extra: [model(backend)]);
+    final start = tester.getRect(pages).top;
+    double moved() => start - tester.getRect(pages).top;
+    // The last paragraph on the page, which the panel would cover.
+    var last = 1;
+    while (find
+        .textContaining('Paragraph ${last + 1} of the opening')
+        .evaluate()
+        .isNotEmpty) {
+      last++;
+    }
+    backend.turns.addAll([
+      mpa.ToolTurn(
+        toolCalls: [
+          mpa.ToolCall(
+            id: 'e1',
+            name: 'edit_translation',
+            arguments: {
+              'from': 'c1.$last',
+              'lines': ['Something else is written in this one now.'],
+            },
+          ),
+        ],
+      ),
+      mpa.ToolTurn(text: 'It is changed.'),
+    ]);
+    await select(tester, 'Paragraph $last of', 'Paragraph');
+    await tester.enterText(
+      find.byKey(const Key('conversation-composer-field')),
+      'Write it another way',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await settle(tester);
+    await settle(tester);
+    final before = moved();
+    expect(before, greaterThan(50));
+
+    await tester.tap(find.text('Approve'));
+    await settle(tester);
+    await settle(tester);
+    expect(find.text('It is changed.'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: pages,
+        matching: find.textContaining('Something else', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(moved(), before);
+
+    // Leaving the panel brings it back down.
+    while (find.byType(SelectionPanel).evaluate().isNotEmpty) {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+    expect(moved(), 0);
+    await tester.pump(const Duration(seconds: 10));
+    await unmount(tester);
+  });
+
   testWidgets('the wheel scrolls the page while the panel is open instead of '
       'turning it', (tester) async {
     final db = await tester.runAsync(readerDatabase);
