@@ -130,6 +130,25 @@ void main() {
     await tester.pump(Duration.zero);
   }
 
+  testWidgets('on a phone the chapter title has a line of its own under the '
+      'buttons, in a wide window it is between them', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    final title = find.byKey(const Key('reader-title-contents'));
+    final close = find.byTooltip('Close');
+    expect(
+      tester.getTopLeft(title).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(close).dy),
+    );
+
+    tester.view.physicalSize = const Size(900, 640);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(title).dy, tester.getCenter(close).dy);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('shows the book a page at a time and remembers the place', (
     tester,
   ) async {
