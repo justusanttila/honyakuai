@@ -46,7 +46,8 @@ class BookExport {
   final ExportTranslationUsecase usecase;
   final BookImageStore images;
 
-  /// The language books are translated into, noted in a translation file.
+  /// The language books are translated into, noted in an EPUB
+  /// and in a translation file.
   final String targetLanguage;
 
   /// Writes [bookId] to [path]: the [chapters], by index, or all of them.
@@ -116,6 +117,7 @@ class BookExport {
       cover: await images.coverOf(book),
       chapters: chapters,
       withOriginal: withOriginal,
+      language: targetLanguage,
     );
     return (await images.missingWebRefs(bookId)).isEmpty;
   }

@@ -41,11 +41,12 @@ void main() {
     final walked = List.filled(40, 'He walked.').join(' ');
     final night = List.filled(40, 'Night came.').join(' ');
     final backend = QueueBackend([
-      submit('1', {
-        'p0': '⟦1⟧ # Chapter One\n⟦2⟧ Morning came.\n⟦3⟧ $walked',
-        'p1': '⟦4⟧ # Chapter Two',
-      }),
-      submit('2', {'p1': '⟦5⟧ $night'}),
+      submit(
+        '1',
+        {'p0': '⟦1⟧ Morning came.', 'p1': '⟦3⟧ $night'},
+        titles: {'1': 'Chapter One', '2': 'Chapter Two'},
+      ),
+      submit('2', {'p0': '⟦2⟧ $walked'}),
     ]);
     final container = ProviderContainer(
       overrides: [
@@ -89,12 +90,17 @@ void main() {
           [for (final p in chapter.paragraphs) p.translation],
       ],
       [
-        ['# Chapter One', 'Morning came.', '{{IMG:0}}', walked],
-        ['# Chapter Two', night],
+        ['Morning came.', '{{IMG:0}}', walked],
+        [night],
       ],
     );
+    // The titles are the ones of the file's table of contents.
+    expect(chapters.map((c) => (c.title, c.translatedTitle)), [
+      ('第一章', 'Chapter One'),
+      ('第二章', 'Chapter Two'),
+    ]);
     final asked = backend.requests.last.last.content;
-    expect(asked, contains('⟦5⟧'));
+    expect(asked, contains('⟦2⟧'));
     expect(asked, isNot(contains('⟦1⟧')));
   });
 }

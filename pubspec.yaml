@@ -16,7 +16,6 @@ dependencies:
   logger: ^2.8.0
   retry: ^3.1.2
   yaml: ^3.1.4
-  json2yaml: ^3.0.1
   json_repair_flutter: ^2.0.2
   epubx: ^4.0.0
   file_picker: ^13.6.3
@@ -45,6 +44,7 @@ dependencies:
   # Utilities
   freezed_annotation: ^3.1.0
   html: ^0.15.8
+  xml: ^6.6.1
   async: ^2.13.1
   crypto: ^3.0.8
   tiktoken: 1.0.3

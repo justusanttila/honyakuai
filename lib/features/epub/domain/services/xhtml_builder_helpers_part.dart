@@ -282,6 +282,12 @@ img {
   max-width: 100%;
 }
 
+/* Emphasis dots over the words. */
+.em-sesame {
+  -webkit-text-emphasis: filled dot;
+  text-emphasis: filled dot;
+}
+
 .untranslated {
   color: #777;
 }

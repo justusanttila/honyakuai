@@ -10,8 +10,29 @@ class EpubParser {
 
   EpubParser({required this.book});
 
-  /// Extract chapter titles from the EPUB's table of contents (nav document)
+  /// The chapters' titles by their files, from the EPUB's contents page or,
+  /// for the ones that has none of, the table of contents of an EPUB 2.
   Map<String, String> extractTocTitles() {
+    final titles = _navTitles();
+    void add(List<EpubNavigationPoint>? points) {
+      for (final point in points ?? const <EpubNavigationPoint>[]) {
+        final href = (point.Content?.Source ?? '').split('#').first;
+        final title = (point.NavigationLabels?.firstOrNull?.Text ?? '').trim();
+        if (href.isNotEmpty && title.isNotEmpty) {
+          // A chapter's own entry comes before those of the parts inside it.
+          for (final name in {href, unescapedPath(href)}) {
+            titles.putIfAbsent(name, () => title);
+          }
+        }
+        add(point.ChildNavigationPoints);
+      }
+    }
+
+    add(book.Schema?.Navigation?.NavMap?.Points);
+    return titles;
+  }
+
+  Map<String, String> _navTitles() {
     final tocTitles = <String, String>{};
     try {
       final pkg = book.Schema?.Package;
@@ -398,12 +419,9 @@ class EpubParser {
     return htmlContent;
   }
 
-  /// Restore image placeholders to actual img tags
-  static String restoreImages(
-    String htmlContent,
-    List<String> imageRefs, {
-    bool rebaseRelative = false,
-  }) {
+  /// Restore image placeholders to actual img tags. One without an address,
+  /// for a picture the book doesn't have, is left out.
+  static String restoreImages(String htmlContent, List<String?> imageRefs) {
     // Repair garbled placeholders that AI may produce.
     String result = htmlContent.replaceAllMapped(
       RegExp(r'\{\{:(\d+)\}\}'),
@@ -427,21 +445,8 @@ class EpubParser {
     );
     for (var i = 0; i < imageRefs.length; i++) {
       final placeholder = '{{IMG:$i}}';
-      var src = imageRefs[i];
-
-      if (rebaseRelative) {
-        final lower = src.toLowerCase();
-        final isAbsolute =
-            lower.startsWith('http://') ||
-            lower.startsWith('https://') ||
-            lower.startsWith('data:') ||
-            src.startsWith('/');
-        if (!isAbsolute && !src.startsWith('../')) {
-          src = '../$src';
-        }
-      }
-
-      final imgTag = '<img src="$src" alt="image-$i" />';
+      final src = imageRefs[i];
+      final imgTag = src == null ? '' : '<img src="$src" alt="image-$i" />';
       result = result.replaceAll(placeholder, imgTag);
     }
     return result;
