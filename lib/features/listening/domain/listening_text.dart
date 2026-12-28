@@ -82,6 +82,14 @@ class ListeningText {
       .firstOrNull
       ?.start;
 
+  /// Where the sentence that starts at [start] ends.
+  int endOf(int start) => _sentences
+      .firstWhere(
+        (sentence) => sentence.start >= start,
+        orElse: () => TextSentence(start, text.length, endsParagraph: true),
+      )
+      .end;
+
   /// The start of the last sentence before [index], or null at the start.
   int? sentenceBefore(int index) =>
       _sentences.where((sentence) => sentence.start < index).lastOrNull?.start;

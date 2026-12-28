@@ -34,9 +34,6 @@ abstract class SpeechOutput {
   /// Stops at once. What is being made then is kept for the next [read].
   Future<void> stop();
 
-  /// How much is ready and not yet heard.
-  Duration get ahead;
-
   /// How much of the current sentence has been heard, from 0 to 1.
   double get heard;
 
@@ -165,9 +162,6 @@ class VoiceOutput implements SpeechOutput {
 
   @override
   Future<void> stop() => _player.stop();
-
-  @override
-  Duration get ahead => _player.ahead;
 
   @override
   double get heard => _player.heard;

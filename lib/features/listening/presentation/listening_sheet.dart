@@ -6,10 +6,14 @@ import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/providers/settings_provider.dart';
+import '../../reader/presentation/reader_settings.dart';
 import '../domain/book_listening.dart';
 import '../domain/listening_settings.dart';
 import '../listening_providers.dart';
+import 'listening_bar.dart';
+import 'own_voice_dialog.dart';
 import 'voice_menu.dart';
+import 'voice_tags.dart';
 
 const _sample =
     'The rain had stopped by the time she reached the gate. '
@@ -17,12 +21,24 @@ const _sample =
     'Then, somewhere behind the wall, a bell began to ring.';
 
 /// Chooses who reads, the device or a service, with which voice and how fast,
-/// and gets it what it needs: the download or a key. Gives back true when the
-/// user asks to start listening, or to go on.
+/// and gets it what it needs: the download or a key. While a book is read, the
+/// voice's bar is at the bottom here too, to hear each change with. Gives back
+/// true when the user asks to start listening.
 class ListeningSheet extends ConsumerStatefulWidget {
-  const ListeningSheet({super.key, required this.listening});
+  const ListeningSheet({
+    super.key,
+    required this.listening,
+    required this.onToggle,
+    required this.onPrevious,
+    required this.onNext,
+  });
 
   final BookListening listening;
+
+  /// The buttons of the bar, which also turn the reader's page.
+  final VoidCallback onToggle;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
 
   @override
   ConsumerState<ListeningSheet> createState() => _ListeningSheetState();
@@ -93,12 +109,96 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     if (ref.read(listeningSettingsProvider).onlineVoice != null) _hearChange();
   }
 
+  Future<void> _addVoice() async {
+    final id = await OwnVoiceDialog.show(context);
+    if (id != null && mounted) _change(voice: id);
+  }
+
+  Future<void> _removeVoice(SpeechVoice voice) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${voice.name}?'),
+        content: const Text(
+          'Its file is deleted from this device. You can add it again from '
+          'Gradium Studio.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    await ref.read(voiceFilesProvider.notifier).removeVoice(voice.id);
+    if (mounted) _hearChange();
+  }
+
+  Widget _voiceMenu(
+    ListeningSettings settings,
+    List<SpeechVoice> voices,
+    SpeechVoice chosen,
+    ValueChanged<SpeechVoice> onChosen,
+  ) {
+    final sorted = byName(voices);
+    return VoiceMenu<SpeechVoice>(
+      key: const Key('listening-voice'),
+      label: 'Voice',
+      hint: 'Search voices',
+      entries: sorted,
+      selected: sorted.indexWhere((voice) => voice.id == chosen.id),
+      shown: chosen.name,
+      titleOf: (voice) => voice.name,
+      detailOf: (voice) => voice.description,
+      tags: [
+        for (final tag in VoiceTag.values)
+          (label: tag.label, group: tag.group, isOf: tag.isOf),
+      ],
+      favorites: (
+        has: (voice) => settings.favorites.contains(voice.id),
+        onChanged: (voice, favorite) => ref
+            .read(listeningSettingsProvider.notifier)
+            .favor(voice.id, favorite: favorite),
+      ),
+      onChosen: onChosen,
+    );
+  }
+
   Future<void> _try() => _listening.tryVoice(_sample);
 
-  void _goOn() {
+  void _startBook() {
     unawaited(_listening.endSample());
     Navigator.pop(context, true);
   }
+
+  /// The bar's buttons are about the book, so a sample ends first.
+  VoidCallback _withBook(VoidCallback action) => () {
+    unawaited(_listening.endSample());
+    action();
+  };
+
+  Widget _bar(ThemeData theme) => Padding(
+    padding: EdgeInsets.fromLTRB(
+      12,
+      0,
+      12,
+      8 + MediaQuery.paddingOf(context).bottom,
+    ),
+    child: ListeningBar(
+      listening: _listening,
+      colors: ReaderColors.ofApp(theme),
+      onToggle: _withBook(widget.onToggle),
+      onPrevious: _withBook(widget.onPrevious),
+      onNext: _withBook(widget.onNext),
+      onSettings: () => Navigator.pop(context),
+    ),
+  );
 
   @override
   void dispose() {
@@ -124,49 +224,62 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        // Not a ListView: that finds its place again by counting children, and
-        // jumps to the end when a line above comes or goes.
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Text('Listen', style: theme.textTheme.titleMedium),
-                  const SizedBox(width: 8),
-                  Text('beta', style: quiet),
-                ],
+        child: Column(
+          children: [
+            Expanded(
+              // Not a ListView: that finds its place again by counting children, and
+              // jumps to the end when a line above comes or goes.
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Text('Listen', style: theme.textTheme.titleMedium),
+                        const SizedBox(width: 8),
+                        Text('beta', style: quiet),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    SegmentedButton<OnlineSpeechService?>(
+                      showSelectedIcon: false,
+                      segments: [
+                        const ButtonSegment(
+                          value: null,
+                          label: Text('This device'),
+                        ),
+                        for (final service in OnlineSpeechService.values)
+                          ButtonSegment(
+                            value: service,
+                            label: Text(service.label),
+                          ),
+                      ],
+                      selected: {service},
+                      onSelectionChanged: (chosen) => _use(chosen.single),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      service == null
+                          ? 'A computer voice reads the English translation aloud. It '
+                                'runs on this device: the text isn’t sent anywhere, '
+                                'and it works offline.'
+                          : '${service.label} makes the voice, whichever provider '
+                                'translates. The text being read is sent to it, and '
+                                'you pay for it with your own API key.',
+                      style: quiet,
+                    ),
+                    const SizedBox(height: 16),
+                    if (service == null)
+                      ..._onDevice(settings, theme, quiet)
+                    else
+                      ..._online(service, settings, theme, quiet),
+                  ],
+                ),
               ),
-              const SizedBox(height: 12),
-              SegmentedButton<OnlineSpeechService?>(
-                showSelectedIcon: false,
-                segments: [
-                  const ButtonSegment(value: null, label: Text('This device')),
-                  for (final service in OnlineSpeechService.values)
-                    ButtonSegment(value: service, label: Text(service.label)),
-                ],
-                selected: {service},
-                onSelectionChanged: (chosen) => _use(chosen.single),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                service == null
-                    ? 'A computer voice reads the English translation aloud. It '
-                          'runs on this device: the text isn’t sent anywhere, '
-                          'and it works offline.'
-                    : '${service.label} makes the voice, whichever provider '
-                          'translates. The text being read is sent to it, and '
-                          'you pay for it with your own API key.',
-                style: quiet,
-              ),
-              const SizedBox(height: 16),
-              if (service == null)
-                ..._onDevice(settings, theme, quiet)
-              else
-                ..._online(service, settings, theme, quiet),
-            ],
-          ),
+            ),
+            if (_hasBook) _bar(theme),
+          ],
         ),
       ),
     );
@@ -225,7 +338,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
       else if (!models.hasValue)
         const LinearProgressIndicator()
       else if (chosen != null)
-        ..._onlineVoice(service, models.requireValue, chosen, quiet)
+        ..._onlineVoice(service, models.requireValue, chosen, settings, quiet)
       else
         Text('${service.label} has no English voices now.', style: quiet),
       if (chosen != null) ...[
@@ -289,6 +402,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     OnlineSpeechService service,
     List<OnlineSpeechModel> models,
     OnlineVoice chosen,
+    ListeningSettings settings,
     TextStyle? quiet,
   ) {
     void choose(OnlineSpeechModel model, SpeechVoice voice) {
@@ -327,16 +441,11 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         style: quiet,
       ),
       const SizedBox(height: 16),
-      VoiceMenu(
-        key: const Key('listening-voice'),
-        label: 'Voice',
-        hint: 'Search voices',
-        entries: model.voices,
-        selected: model.voices.indexWhere((v) => v.id == chosen.voice.id),
-        shown: chosen.voice.name,
-        titleOf: (voice) => voice.name,
-        detailOf: (voice) => voice.description,
-        onChosen: (voice) => choose(model, voice),
+      _voiceMenu(
+        settings,
+        model.voices,
+        chosen.voice,
+        (voice) => choose(model, voice),
       ),
     ];
   }
@@ -384,18 +493,21 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     ];
   }
 
+  /// Whether a book is being read, or waits.
+  bool get _hasBook => _listening.isOn && _listening.chapter != null;
+
   /// The buttons to start or try the voice, and what went wrong with it.
   List<Widget> _start(ThemeData theme) {
     final trying = _listening.isTrying;
-    final book = _listening.chapter != null;
+    final book = _hasBook;
     return [
       Row(
         children: [
-          if (trying || !_listening.isGoing) ...[
+          if (!book) ...[
             FilledButton.icon(
               icon: const Icon(Icons.headphones),
-              label: Text(book ? 'Go on listening' : 'Start listening'),
-              onPressed: _goOn,
+              label: const Text('Start listening'),
+              onPressed: _startBook,
             ),
             const SizedBox(width: 12),
           ],
@@ -469,7 +581,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     TextStyle? quiet,
   ) {
     final pace = _listening.pace;
-    final voice = deviceSpeechModel.voices.firstWhere(
+    final voice = settings.deviceVoices.firstWhere(
       (voice) => voice.id == settings.voice,
     );
     return [
@@ -484,18 +596,28 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
           ),
         ),
       const SizedBox(height: 20),
-      VoiceMenu(
-        key: const Key('listening-voice'),
-        label: 'Voice',
-        hint: 'Search voices',
-        entries: deviceSpeechModel.voices,
-        selected: deviceSpeechModel.voices.indexOf(voice),
-        shown: voice.name,
-        titleOf: (voice) => voice.name,
-        detailOf: (voice) => voice.description,
-        onChosen: (voice) => _change(voice: voice.id),
+      _voiceMenu(
+        settings,
+        settings.deviceVoices,
+        voice,
+        (voice) => _change(voice: voice.id),
       ),
-      const SizedBox(height: 16),
+      Wrap(
+        children: [
+          TextButton.icon(
+            icon: const Icon(Icons.add),
+            label: const Text('Add your own voice'),
+            onPressed: _addVoice,
+          ),
+          if (settings.ownVoices.contains(voice))
+            TextButton.icon(
+              icon: const Icon(Icons.delete_outline),
+              label: Text('Remove ${voice.name}'),
+              onPressed: () => _removeVoice(voice),
+            ),
+        ],
+      ),
+      const SizedBox(height: 8),
       ..._speedSlider(settings, theme, quiet, (
         min: deviceSpeechModel.slowest,
         max: deviceSpeechModel.fastest,

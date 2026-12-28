@@ -25,6 +25,7 @@ class _PageContent extends StatefulWidget {
     this.search,
     this.held = const [],
     this.spoken = const [],
+    this.spokenWaits = false,
     this.onSelectionSettled,
     this.onSuggestedTitle,
   });
@@ -44,6 +45,9 @@ class _PageContent extends StatefulWidget {
 
   /// The words being read aloud.
   final List<_HeldRange> spoken;
+
+  /// Whether the voice waits at them instead of speaking.
+  final bool spokenWaits;
 
   /// Told when a selection was made or changed and the finger is up.
   final VoidCallback? onSelectionSettled;
@@ -280,6 +284,7 @@ class _PageContentState extends State<_PageContent> {
             matches: _matchesIn(item, text),
             held: _heldIn(this.widget.held, item),
             spoken: _heldIn(this.widget.spoken, item),
+            spokenWaits: this.widget.spokenWaits,
             colors: colors,
             child: Text.rich(
               typography.span(text, text.text.slice(item.start, item.end)),

@@ -317,6 +317,40 @@ void main() {
       listening.dispose();
     });
 
+    test('gets ready without a sound, and moves without one', () async {
+      await listening.getReady((chapter: 'c1', block: 0, offset: 0));
+      await settle();
+      expect(listening.status, ListeningStatus.paused);
+      expect(listening.words!.ranges.single.block, 0);
+      listening.next();
+      listening.next();
+      expect(listening.words!.ranges, [(block: 2, start: 13, end: 26)]);
+      listening.previous();
+      expect(listening.words!.ranges.single, (block: 2, start: 0, end: 12));
+      await listening.waitAt((chapter: 'c1', block: 3, offset: 0));
+      expect(listening.words!.ranges.single.block, 3);
+      // Past the last sentence the next chapter follows.
+      listening.next();
+      await settle();
+      expect(listening.words!.chapter, 'c2');
+      expect(speech.said, isEmpty);
+      listening.resume();
+      await settle();
+      expect(speech.said, ['Four slept.']);
+      listening.dispose();
+    });
+
+    test('pressed while the voice loads, play begins once it has', () async {
+      final ready = listening.getReady((chapter: 'c1', block: 0, offset: 0));
+      expect(listening.isGoing, isFalse);
+      listening.toggle();
+      expect(listening.isGoing, isTrue);
+      await ready;
+      await settle();
+      expect(speech.said, ['Opening']);
+      listening.dispose();
+    });
+
     test('stopping while the voices load leaves it off', () async {
       final started = listening.start((chapter: 'c1', block: 0, offset: 0));
       await listening.stop();

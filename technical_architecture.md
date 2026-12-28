@@ -862,7 +862,9 @@ or Venice, chosen in the Listen sheet apart from the provider that translates.
 A service uses the key stored for that provider (`getApiKeyFor`), and its
 models, voices and prices come from its public lists (`onlineModelsProvider`).
 The choice, with the last voice at each service, and the speed are in prefs
-`listening_settings` (`ListeningSettings`). The EULA only names translating and
+`listening_settings` (`ListeningSettings`), with the favorite voices and the
+names of those the user added: a file from Gradium's studio, which
+`VoiceFilesNotifier.addVoice` puts beside the downloaded ones. The EULA only names translating and
 the assistant as sending text to a provider: it has to name this too before
 the feature leaves beta.
 
@@ -880,7 +882,9 @@ pause uses the same way back: it starts the sentence again, or the one before
 when less than two seconds of it were heard (`ListeningSettings.goesBack`).
 While a voice is tried (`tryVoice`) the book waits, paused at its sentence
 (`_held`). Another voice or speed chosen while paused is only heard once the
-book goes on (`_remakes`).
+book goes on (`_remakes`). `getReady` loads the voice and waits at a sentence
+without a sound. Paused, every way to another sentence only moves where it
+waits (`_waitAt`), and the device makes that sentence meanwhile (`_makeSoon`).
 
 **Android's player.** While the book is read, `PhonePlayer`
 (listening/data/phone_player.dart) keeps Android's own player up to date:
@@ -888,6 +892,10 @@ the notification drawer, the lock screen and headphone buttons.
 `ListeningService.kt` holds the media session in a foreground service of type
 `mediaPlayback`, which keeps the voice going out of view, pauses it for calls,
 other apps' audio and pulled out headphones, and sends each button to Dart.
+The sentence jumps are custom actions, for their round arrows, and Android's
+own skip actions are left out, as they would take those places. Skipping with
+headphones, either way, or pressing their one button twice goes a sentence
+back (`headphones`).
 Android draws the player and takes its colours from the book's cover, or from
 `drawable-nodpi/listening_cover.webp` without one. Its bar is the chapter,
 measured in time worked out from the letters (`BookListening.progress`);
@@ -898,9 +906,14 @@ The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
 the words being read (`_MatchMarks.spoken`) and turns to the page the voice is
 on, also in the middle of a sentence; a selection, a search or a finger on the
 page holds that up. Turning a page by hand pauses the voice (`_turnedByHand`),
-unless the sentence being read ends there anyway. "Back to the voice" then
-leads to where it was, and going on starts from the page shown
-(`_toggleVoice`).
+unless the sentence being read ends there anyway. "Back to where the voice
+was" then leads there, and going on starts from the page shown
+(`_toggleVoice`), whose first sentence is marked (`_findTopWords`).
+The voice's bar (`ListeningBar`) floats over the page for as long as the voice
+is on. The page scrolls under it (`_covered`, `_scrollPage`), and moves up by
+itself when the marked words would lie under it (`_liftForVoice`). A ring
+round its play button tells when speech is made about as slowly as it is heard,
+or slower (`BookListening.keepsUp`).
 Pages the voice turns count as read. With the app out of view no frame is
 drawn and no page turns, so the voice itself keeps the reader's place
 (`_keepUnseen`), and the page goes there on coming back (`_listeningShown`).

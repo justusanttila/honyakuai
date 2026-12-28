@@ -15,11 +15,13 @@ typedef OnlineVoice = ({
 /// Who reads, and how fast.
 class ListeningSettings {
   const ListeningSettings({
-    this.voice = 'pippa',
+    this.voice = 'tilly',
     this.speed = 1,
     this.service,
     this.online = const {},
     this.goesBack = true,
+    this.ownVoices = const [],
+    this.favorites = const {},
   });
 
   /// Reads the stored form. What isn't there or isn't known any more is as
@@ -28,12 +30,19 @@ class ListeningSettings {
     const usual = ListeningSettings();
     final speed = json['speed'];
     final saved = json['online'];
+    final favorites = json['favorites'];
+    final own = [
+      if (json['ownVoices'] case final List voices)
+        for (final voice in voices)
+          if (voice case {'id': final String id, 'name': final String name})
+            _ownVoice(id, name),
+    ];
     return ListeningSettings(
       voice:
-          deviceSpeechModel.voices
-              .where((voice) => voice.id == json['voice'])
-              .firstOrNull
-              ?.id ??
+          [
+            ...deviceSpeechModel.voices,
+            ...own,
+          ].where((voice) => voice.id == json['voice']).firstOrNull?.id ??
           usual.voice,
       speed: speed is num
           ? speed.toDouble().clamp(minListeningSpeed, maxListeningSpeed)
@@ -42,6 +51,8 @@ class ListeningSettings {
           .where((service) => service.id == json['service'])
           .firstOrNull,
       goesBack: json['goesBack'] != false,
+      ownVoices: own,
+      favorites: {if (favorites is List) ...favorites.whereType<String>()},
       online: {
         if (saved is Map)
           for (final service in OnlineSpeechService.values)
@@ -88,6 +99,37 @@ class ListeningSettings {
   /// going on in the middle of it.
   final bool goesBack;
 
+  /// The voices the user added to those of [deviceSpeechModel]. Their files
+  /// are on this device only.
+  final List<SpeechVoice> ownVoices;
+
+  /// The ids of the voices that come first in the lists, whoever makes them.
+  final Set<String> favorites;
+
+  /// All that the device can read with.
+  List<SpeechVoice> get deviceVoices => [
+    ...deviceSpeechModel.voices,
+    ...ownVoices,
+  ];
+
+  /// With the voice [name] added as [id].
+  ListeningSettings withOwn(String id, String name) =>
+      copyWith(ownVoices: [...ownVoices, _ownVoice(id, name)]);
+
+  /// Without the voice [id] the user added. Its place is taken by the usual
+  /// one.
+  ListeningSettings withoutOwn(String id) => copyWith(
+    voice: voice == id ? const ListeningSettings().voice : null,
+    ownVoices: [
+      for (final voice in ownVoices)
+        if (voice.id != id) voice,
+    ],
+    favorites: {...favorites}..remove(id),
+  );
+
+  static SpeechVoice _ownVoice(String id, String name) =>
+      SpeechVoice(id, name, description: 'Your own voice');
+
   /// The same with some of it changed. The service, which can be null, is
   /// given as a function.
   ListeningSettings copyWith({
@@ -96,12 +138,16 @@ class ListeningSettings {
     OnlineSpeechService? Function()? service,
     Map<OnlineSpeechService, OnlineVoice>? online,
     bool? goesBack,
+    List<SpeechVoice>? ownVoices,
+    Set<String>? favorites,
   }) => ListeningSettings(
     voice: voice ?? this.voice,
     speed: speed ?? this.speed,
     service: service == null ? this.service : service(),
     online: online ?? this.online,
     goesBack: goesBack ?? this.goesBack,
+    ownVoices: ownVoices ?? this.ownVoices,
+    favorites: favorites ?? this.favorites,
   );
 
   Map<String, Object?> toJson() => {
@@ -109,6 +155,11 @@ class ListeningSettings {
     'speed': speed,
     'service': ?service?.id,
     if (!goesBack) 'goesBack': false,
+    if (favorites.isNotEmpty) 'favorites': [...favorites],
+    if (ownVoices.isNotEmpty)
+      'ownVoices': [
+        for (final voice in ownVoices) {'id': voice.id, 'name': voice.name},
+      ],
     if (online.isNotEmpty)
       'online': {
         for (final MapEntry(:key, value: (:model, :voice, :crowd))

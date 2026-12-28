@@ -21,6 +21,9 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// in them, but not while its own buttons are being used.
   bool _hidesBars = false;
 
+  /// Looks again whether the page can turn to where the voice waits.
+  Timer? _followsSoon;
+
   /// Whether books are translated to English.
   bool _english = false;
 
@@ -39,16 +42,27 @@ mixin _Listening on ConsumerState<ReaderView> {
   bool _canListen(ReaderBook book) =>
       listeningInBuild && !book.original && _english;
 
-  /// Reads aloud from [from], or else from the top of the page shown. When
-  /// the voice still has to be downloaded, or the service that makes it needs
-  /// a key, it opens the sheet for that first.
-  Future<void> _listen({ListeningPlace? from}) async {
+  /// The headphones in the top bar: loads the voice, which then waits at the
+  /// top of the page for its play button, or stops it.
+  void _headphones() {
+    final voice = _listening;
+    unawaited(
+      voice != null && voice.isOn ? voice.stop() : _listen(plays: false),
+    );
+  }
+
+  /// Reads aloud from [from], or else from the top of the page shown, or
+  /// without [plays] waits there. When the voice still has to be downloaded,
+  /// or the service that makes it needs a key, it opens the sheet for that
+  /// first.
+  Future<void> _listen({ListeningPlace? from, bool plays = true}) async {
     final ready = await _voiceIsReady();
     if (!mounted) return;
     if (!ready) return _showListening(from: from);
     final place = from ?? _topOfPage();
     if (place == null) return;
     _stayWithVoice();
+    if (!plays) return _voice.getReady(place, page: from == null);
     _hidesBars = true;
     await _voice.start(place, page: from == null);
   }
@@ -66,7 +80,7 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// turned to another one meanwhile.
   void _toggleVoice() {
     final voice = _listening!;
-    if (!voice.isGoing && !_follows && !_voiceIsHere) {
+    if (!voice.isGoing && _awayFromVoice) {
       if (_topOfPage() case final top?) {
         _stayWithVoice();
         unawaited(voice.start(top, page: true));
@@ -97,15 +111,16 @@ mixin _Listening on ConsumerState<ReaderView> {
       isScrollControlled: true,
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.75,
-        child: ListeningSheet(listening: _voice),
+        child: ListeningSheet(
+          listening: _voice,
+          onToggle: _toggleVoice,
+          onPrevious: () => _moveVoice(_voice.previous, fromPage: true),
+          onNext: () => _moveVoice(_voice.next, fromPage: true),
+        ),
       ),
     );
     if (start != true || !mounted) return;
-    if (from == null && _voice.status == ListeningStatus.paused) {
-      _toggleVoice();
-    } else {
-      await _listen(from: from);
-    }
+    await _listen(from: from);
   }
 
   BookListening get _voice => _listening ??= BookListening(
@@ -278,9 +293,9 @@ mixin _Listening on ConsumerState<ReaderView> {
       case PhonePlayerButton.stop:
         unawaited(voice.stop());
       case PhonePlayerButton.previous:
-        _moveVoice(voice.previous);
+        _moveVoice(voice.previous, fromPage: true);
       case PhonePlayerButton.next:
-        _moveVoice(voice.next);
+        _moveVoice(voice.next, fromPage: true);
       case PhonePlayerButton.previousChapter:
         _moveVoice(voice.previousChapter);
       case PhonePlayerButton.nextChapter:
@@ -336,7 +351,8 @@ mixin _Listening on ConsumerState<ReaderView> {
     if (goal == null || controller == null || !controller.hasClients) {
       return false;
     }
-    final now = controller.page!.round();
+    final now = controller.page?.round();
+    if (now == null) return false;
     if (goal >= now) return goal == now;
     final words = _listening?.words;
     final onScreen = _state._pagesOnScreen;
@@ -357,7 +373,15 @@ mixin _Listening on ConsumerState<ReaderView> {
     final place = _listening?.place;
     final book = reader._book;
     if (!mounted || place == null || book == null) return;
-    if (reader._hidden || _isPageBusy) return;
+    if (reader._hidden) return;
+    if (_isPageBusy) {
+      // While it speaks it calls again soon enough.
+      if (_follows && !_listening!.isGoing) {
+        _followsSoon?.cancel();
+        _followsSoon = Timer(const Duration(milliseconds: 200), _followVoice);
+      }
+      return;
+    }
     final controller = reader._controller!;
 
     final chapter = book.indexOfKey(place.chapter);
@@ -395,7 +419,10 @@ mixin _Listening on ConsumerState<ReaderView> {
 
   /// Whether the reader has turned away from the page being read aloud.
   bool get _awayFromVoice =>
-      !_follows && (_listening?.isOn ?? false) && _listening?.place != null;
+      !_follows &&
+      (_listening?.isOn ?? false) &&
+      _listening?.place != null &&
+      !_voiceIsHere;
 
   void _backToVoice() {
     setState(_stayWithVoice);
@@ -403,15 +430,54 @@ mixin _Listening on ConsumerState<ReaderView> {
   }
 
   /// The buttons for the sentence before and after go by where the voice is,
-  /// and take the page there.
-  void _moveVoice(VoidCallback move) {
+  /// and take the page there. With [fromPage] they go by the page shown when
+  /// the reader has turned to another one, as the play button does.
+  void _moveVoice(VoidCallback move, {bool fromPage = false}) {
+    final voice = _listening!;
+    final top = fromPage && !voice.isGoing && _awayFromVoice
+        ? _topOfPage()
+        : null;
     _stayWithVoice();
-    move();
+    if (top == null) return move();
+    unawaited(
+      voice.waitAt(top, page: true).then((_) {
+        if (mounted && voice.isOn) move();
+      }),
+    );
   }
 
-  /// The words of [chapter] being read aloud, for its pages to mark.
+  /// The words the play button starts with when the reader has turned away
+  /// from the voice: those at the top of the page shown.
+  ({String chapter, List<SpokenRange> ranges})? _topWords;
+  (ReaderChapter, ListeningText)? _topText;
+
+  /// Looked at once for all pages, as a page view being laid out can't say
+  /// which one it shows.
+  void _findTopWords() {
+    _topWords = null;
+    if (!_awayFromVoice || _listening!.isGoing) return;
+    final top = _topOfPage();
+    final chapter = _state._pagesOnScreen?.$1;
+    if (top == null || chapter == null) return;
+    if (!identical(_topText?.$1, chapter)) {
+      _topText = (chapter, ListeningText.of(chapter));
+    }
+    final text = _topText!.$2;
+    final start = text.sentenceFrom(top.block, top.offset);
+    if (start >= text.text.length) return;
+    _topWords = (
+      chapter: chapter.key,
+      ranges: text.rangesOf(start, text.endOf(start)),
+    );
+  }
+
+  ({String chapter, List<SpokenRange> ranges})? get _wordsToMark =>
+      _topWords ?? _listening?.words;
+
+  /// The words of [chapter] being read aloud, or to be read next, for its
+  /// pages to mark.
   List<_HeldRange> _spokenRanges(ReaderChapter chapter) {
-    final words = _listening?.words;
+    final words = _wordsToMark;
     if (words == null || words.chapter != chapter.key) return const [];
     return [
       for (final (:block, :start, :end) in words.ranges)
@@ -429,19 +495,37 @@ mixin _Listening on ConsumerState<ReaderView> {
     ];
   }
 
-  Widget? _listeningBar(ReaderColors colors) {
-    final voice = _listening;
-    if (voice == null || !voice.isOn) return null;
+  /// Whether the voice's bar is over the page.
+  bool get _hasVoiceBar =>
+      (_listening?.isOn ?? false) &&
+      !_state._locked &&
+      !_state._searching &&
+      _state._picked == null;
+
+  Widget _voiceBar(ReaderColors colors) {
+    final voice = _listening!;
     return ListeningBar(
       listening: voice,
       colors: colors,
       onToggle: _toggleVoice,
-      onPrevious: () => _moveVoice(voice.previous),
-      onNext: () => _moveVoice(voice.next),
+      onPrevious: () => _moveVoice(voice.previous, fromPage: true),
+      onNext: () => _moveVoice(voice.next, fromPage: true),
       onSettings: () => unawaited(_showListening()),
-      onBackToVoice: _awayFromVoice ? _backToVoice : null,
     );
   }
+
+  /// What is said over the voice's bar, if anything.
+  Widget? _voiceChip(ReaderColors colors) => _awayFromVoice
+      ? ListeningChip(
+          colors: colors,
+          text: 'Back to where the voice was',
+          onTap: _backToVoice,
+        )
+      : _listening!.isLoading
+      ? ShownLate(
+          child: ListeningChip(colors: colors, text: 'Loading the voice…'),
+        )
+      : null;
 
   /// The app went out of view. iOS stops it there, and the voice would break
   /// off mid-word; on Android the player keeps it going.
@@ -491,41 +575,10 @@ mixin _Listening on ConsumerState<ReaderView> {
   }
 
   void _endListening() {
+    _followsSoon?.cancel();
     _player.hide();
     _listening?.removeListener(_voiceChanged);
     _listening?.dispose();
     _listening = null;
   }
-}
-
-/// Over the page while the voice is on another one.
-class _BackToVoice extends StatelessWidget {
-  const _BackToVoice({required this.colors, required this.onTap});
-
-  final ReaderColors colors;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: colors.bar,
-    elevation: 2,
-    shape: StadiumBorder(
-      side: BorderSide(color: colors.muted.withValues(alpha: 0.35)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.headphones, size: 18, color: colors.muted),
-            const SizedBox(width: 8),
-            Text('Back to the voice', style: TextStyle(color: colors.text)),
-          ],
-        ),
-      ),
-    ),
-  );
 }

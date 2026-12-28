@@ -30,9 +30,6 @@ class FakeSpeech implements SpeechOutput {
   double heard = 0;
 
   @override
-  Duration ahead = const Duration(seconds: 30);
-
-  @override
   Future<void> open(ListeningSettings settings) async {
     log.add('open');
     if (openError case final error?) throw error;

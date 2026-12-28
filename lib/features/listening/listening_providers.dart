@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:read_aloud/read_aloud.dart';
@@ -36,6 +37,18 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
 
   /// Whether the voice starts the sentence again after a pause.
   void goBack(bool goesBack) => _set(state.copyWith(goesBack: goesBack));
+
+  /// Puts the voice [id] first in the lists, or back in its place.
+  void favor(String id, {required bool favorite}) => _set(
+    state.copyWith(
+      favorites: favorite
+          ? {...state.favorites, id}
+          : ({...state.favorites}..remove(id)),
+    ),
+  );
+
+  void addOwn(String id, String name) => _set(state.withOwn(id, name));
+  void removeOwn(String id) => _set(state.withoutOwn(id));
 
   /// Has [service] make the voice, or the device when it is null. The first
   /// time a service is used it reads with Kokoro, which is cheap everywhere,
@@ -161,6 +174,7 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
   VoiceFiles build() {
     unawaited(look());
     unawaited(_deleteOld());
+    unawaited(_forgetLost());
     return const VoiceFiles();
   }
 
@@ -172,6 +186,43 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
       await (await _store).delete(SpeechModel.kokoro);
     } catch (e, st) {
       AppLogger().e('Deleting the old voices failed', error: e, stackTrace: st);
+    }
+  }
+
+  /// Adds a voice of the user's own from its [file], and gives back its id.
+  /// Throws a [FormatException] when the file isn't one.
+  Future<String> addVoice(String name, Uint8List file) async {
+    // Never one that was used before: the speech made with a voice is kept
+    // by its id.
+    final id = 'own-${DateTime.now().microsecondsSinceEpoch}';
+    await (await _store).addVoice(deviceSpeechModel, id, file);
+    ref.read(listeningSettingsProvider.notifier).addOwn(id, name);
+    return id;
+  }
+
+  Future<void> removeVoice(String id) async {
+    ref.read(listeningSettingsProvider.notifier).removeOwn(id);
+    try {
+      await (await _store).removeVoice(deviceSpeechModel, id);
+    } catch (e, st) {
+      AppLogger().e('Deleting a voice failed', error: e, stackTrace: st);
+    }
+  }
+
+  /// The settings may come from the backup of another device, which has no
+  /// voices in it.
+  Future<void> _forgetLost() async {
+    final own = ref.read(listeningSettingsProvider).ownVoices;
+    if (own.isEmpty) return;
+    try {
+      final store = await _store;
+      for (final voice in own) {
+        if (await store.hasVoice(deviceSpeechModel, voice.id)) continue;
+        if (!ref.mounted) return;
+        ref.read(listeningSettingsProvider.notifier).removeOwn(voice.id);
+      }
+    } catch (e, st) {
+      AppLogger().e('Looking for own voices failed', error: e, stackTrace: st);
     }
   }
 

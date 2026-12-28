@@ -21,14 +21,11 @@ String plainLicense(String text) =>
     text.replaceAll(RegExp(r'^#+ +', multiLine: true), '');
 
 /// What Honyaku AI bundles beside its packages, listed on the Licenses page:
-/// its own licence, its reading font's, that of Phonon, whose voices are
-/// downloaded for listening, and that of the English dictionary in the package
-/// that runs them.
+/// its own licence, its reading font's, and that of Phonon, whose voices are
+/// downloaded for listening.
 const honyakuAiLicenses = {
   'Honyaku AI': 'LICENSE.md',
   'Merriweather': 'assets/fonts/merriweather/OFL.txt',
   'Phonon (reading aloud)':
       'packages/read_aloud/assets/phonon/LICENSE-phonon.txt',
-  'Misaki (reading aloud)':
-      'packages/read_aloud/assets/english/LICENSE-misaki.txt',
 };

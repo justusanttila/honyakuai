@@ -19,6 +19,7 @@ class _MatchMarks extends SingleChildRenderObjectWidget {
     required this.matches,
     required this.held,
     required this.spoken,
+    required this.spokenWaits,
     required this.colors,
     required super.child,
   });
@@ -30,29 +31,40 @@ class _MatchMarks extends SingleChildRenderObjectWidget {
 
   /// The part of the text the voice is at.
   final (int, int)? spoken;
+
+  /// Whether the voice waits there instead of speaking.
+  final bool spokenWaits;
   final ReaderColors colors;
 
   @override
   _RenderMatchMarks createRenderObject(BuildContext context) =>
-      _RenderMatchMarks(matches, held, spoken, colors);
+      _RenderMatchMarks(matches, held, spoken, spokenWaits, colors);
 
   @override
   void updateRenderObject(BuildContext context, _RenderMatchMarks render) =>
-      render.update(matches, held, spoken, colors);
+      render.update(matches, held, spoken, spokenWaits, colors);
 }
 
 class _RenderMatchMarks extends RenderProxyBox {
-  _RenderMatchMarks(this._matches, this._held, this._spoken, this._colors);
+  _RenderMatchMarks(
+    this._matches,
+    this._held,
+    this._spoken,
+    this._spokenWaits,
+    this._colors,
+  );
 
   _PieceMatches? _matches;
   (int, int)? _held;
   (int, int)? _spoken;
+  bool _spokenWaits;
   ReaderColors _colors;
 
   void update(
     _PieceMatches? matches,
     (int, int)? held,
     (int, int)? spoken,
+    bool spokenWaits,
     ReaderColors colors,
   ) {
     if (matches != null || _matches != null) markNeedsPaint();
@@ -61,6 +73,7 @@ class _RenderMatchMarks extends RenderProxyBox {
     _matches = matches;
     _held = held;
     _spoken = spoken;
+    _spokenWaits = spokenWaits;
     _colors = colors;
   }
 
@@ -113,8 +126,21 @@ class _RenderMatchMarks extends RenderProxyBox {
     final spoken = _spoken;
     if (spoken != null && paragraph != null) {
       final paint = Paint()..color = _colors.spoken;
+      final line = Paint()..color = _colors.spoken.withValues(alpha: 1);
       for (final box in _boxes(paragraph, spoken)) {
-        context.canvas.drawRect(box.shift(offset), paint);
+        final here = box.shift(offset);
+        // Underlined while it waits there, filled while it speaks.
+        _spokenWaits
+            ? context.canvas.drawRect(
+                Rect.fromLTRB(
+                  here.left,
+                  here.bottom - 2,
+                  here.right,
+                  here.bottom,
+                ),
+                line,
+              )
+            : context.canvas.drawRect(here, paint);
       }
     }
     if (matches != null && paragraph != null) {
