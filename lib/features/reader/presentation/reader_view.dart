@@ -1201,7 +1201,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     final covered = _covered();
     if (covered == null) return;
     final (:shown, :top, :barTop, :most) = covered;
-    if (_scrolled) {
+    // An edit can replace the selected words. There is nothing to bring into
+    // view then, and the page stays where it was being read.
+    if (_scrolled || (_picked != null && shown == null)) {
       _liftTo(math.min(_liftGoal, most));
       return;
     }
