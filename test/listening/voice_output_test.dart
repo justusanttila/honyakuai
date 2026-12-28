@@ -54,7 +54,7 @@ void main() {
 
     test('with a voice of Kokoro’s start with the first of now', () {
       final old = stored({'voice': 'bf_emma', 'asksAi': true});
-      expect(old.voice, 'freya');
+      expect(old.voice, 'pippa');
       expect(old.crowd, hasLength(3));
     });
 

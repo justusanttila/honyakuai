@@ -376,7 +376,7 @@ void main() {
     await showBars(tester);
     await tester.tap(find.byTooltip('Voice and speed'));
     await settle(tester);
-    expect(find.text('Freya, UK female'), findsOneWidget);
+    expect(find.text('Pippa, UK female'), findsOneWidget);
     final voices = find.byKey(const Key('listening-voice'));
     await tester.tap(voices);
     await settle(tester);

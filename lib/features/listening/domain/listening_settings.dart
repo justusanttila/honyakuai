@@ -15,7 +15,7 @@ typedef OnlineVoice = ({
 /// Who reads, and how fast.
 class ListeningSettings {
   const ListeningSettings({
-    this.voice = 'freya',
+    this.voice = 'pippa',
     this.speed = 1,
     this.service,
     this.online = const {},
