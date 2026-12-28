@@ -219,9 +219,28 @@ class BookListening extends ChangeNotifier {
   Future<void> start(ListeningPlace from, {bool page = false}) {
     _current = null;
     _startsIn = from.chapter;
-    return _play(
-      (run) => _sentences(run, from.chapter, _from(from, page: page)),
-    );
+    final firstOf = _from(from, page: page);
+    final playing = _play((run) => _sentences(run, from.chapter, firstOf));
+    unawaited(_waitFor(_run, from.chapter, firstOf));
+    return playing;
+  }
+
+  /// Finds the sentence the voice of [run] begins with while it is still
+  /// made, so that the buttons and a voice tried meanwhile know the place.
+  Future<void> _waitFor(
+    int run,
+    String key,
+    int Function(ListeningText text) firstOf,
+  ) async {
+    try {
+      final first = await _find(key, firstOf);
+      if (run != _run || first == null || _current != null) return;
+      if (_status != ListeningStatus.preparing) return;
+      _current = first;
+      notifyListeners();
+    } catch (_) {
+      // The voice comes upon it too, and says so.
+    }
   }
 
   /// Paused, waits at [from] instead of where it was.
@@ -694,6 +713,9 @@ class BookListening extends ChangeNotifier {
     }
     _current = _sentenceOf(text, start);
     _remakes = true;
+    // The end of a sample doesn't lead back to where the book was before.
+    _tries = false;
+    _held = null;
     // While the voice still loads, it waits here once it has.
     if (_readying != _run) {
       _run++;

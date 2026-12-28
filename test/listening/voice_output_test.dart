@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -25,6 +26,40 @@ const _online = ListeningSettings(
     ),
   },
 );
+
+/// A voice on the device that is done with a sentence when the test says so.
+class _SlowEngine extends SpeechEngine {
+  final asked = <String, Completer<void>>{};
+  var _making = 0;
+  var most = 0;
+  var closed = false;
+
+  @override
+  SpeechModel get model => deviceSpeechModel;
+
+  @override
+  bool get stopsAtEllipsis => true;
+
+  @override
+  bool fits(String text, {required String voice}) => true;
+
+  @override
+  Future<SpeechAudio?> speak(
+    String text, {
+    required String voice,
+    double speed = 1,
+    int? steps,
+  }) async {
+    _making++;
+    if (_making > most) most = _making;
+    await (asked[text] = Completer()).future;
+    _making--;
+    return SpeechAudio(Float32List(2400), 24000);
+  }
+
+  @override
+  Future<void> close() async => closed = true;
+}
 
 void main() {
   group('the settings', () {
@@ -146,5 +181,33 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('the device makes one sentence at a time, also after a skip', () async {
+    final engine = _SlowEngine();
+    final output = VoiceOutput(
+      store: () => throw StateError('the engine is the test\'s'),
+      apiKey: (_) async => null,
+      openEngine: () async => engine,
+    );
+    const settings = ListeningSettings();
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 5));
+
+    await output.open(settings);
+    final left = output.read('One came in.', settings).listen((_) {});
+    await settle();
+    unawaited(left.cancel());
+    await output.open(settings);
+    final next = output.read('Two went out.', settings).first;
+    await settle();
+    expect(engine.asked.keys, ['One came in.']);
+    engine.asked['One came in.']!.complete();
+    await settle();
+    engine.asked['Two went out.']!.complete();
+    await next;
+    expect(engine.most, 1);
+    await output.close();
+    expect(engine.closed, isTrue);
   });
 }

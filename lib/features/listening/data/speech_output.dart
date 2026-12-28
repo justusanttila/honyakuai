@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:read_aloud/read_aloud.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -53,6 +54,7 @@ class VoiceOutput implements SpeechOutput {
     required Future<ModelStore> Function() store,
     required this.apiKey,
     this.connect = OnlineSpeech.new,
+    @visibleForTesting this.openEngine,
   }) : _store = store;
 
   final Future<ModelStore> Function() _store;
@@ -68,9 +70,16 @@ class VoiceOutput implements SpeechOutput {
   })
   connect;
 
+  /// Tests put a voice of their own in the device's place.
+  final Future<SpeechEngine> Function()? openEngine;
+
   final _player = SpeechPlayer();
   final _memory = SpeechMemory();
-  Future<SpeechEngine>? _engine;
+
+  /// The voices on the device, and what asks them for one sentence at a time.
+  /// That stays the same for as long as they are loaded: after a skip, the
+  /// sentence left behind is still being made when the next one is wanted.
+  Future<({SpeechEngine engine, SpeechMaker maker})>? _engine;
   OnlineSpeech? _online;
   SpeechReader? _reader;
 
@@ -82,12 +91,10 @@ class VoiceOutput implements SpeechOutput {
       _online = null;
       final opening = _engine ??= _open();
       try {
-        final engine = await opening;
+        final (engine: _, :maker) = await opening;
         // Closed again meanwhile.
         if (!identical(_engine, opening)) return;
-        _reader = SpeechReader(
-          _memory.over(engine, name: engine.model.id, oneAtATime: true),
-        );
+        _reader = SpeechReader(maker);
       } catch (_) {
         if (identical(_engine, opening)) _engine = null;
         rethrow;
@@ -117,8 +124,15 @@ class VoiceOutput implements SpeechOutput {
     );
   }
 
-  Future<SpeechEngine> _open() async =>
-      SpeechEngine.open(deviceSpeechModel, await _store());
+  Future<({SpeechEngine engine, SpeechMaker maker})> _open() async {
+    final engine =
+        await (openEngine?.call() ??
+            SpeechEngine.open(deviceSpeechModel, await _store()));
+    return (
+      engine: engine,
+      maker: _memory.over(engine, name: engine.model.id, oneAtATime: true),
+    );
+  }
 
   @override
   Stream<SpokenSentence> read(
@@ -179,7 +193,7 @@ class VoiceOutput implements SpeechOutput {
     _engine = null;
     if (engine == null) return;
     try {
-      final opened = await engine;
+      final opened = (await engine).engine;
       // Not from under the sentence it is making.
       await _memory.settle();
       await opened.close();

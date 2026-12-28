@@ -295,6 +295,8 @@ class ListeningService : Service() {
             IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
         )
         ListeningPlayer.service = this
+        // The voice may only be made ready, and never played.
+        handler.postDelayed(giveUp, PAUSED_FOR_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -328,6 +330,7 @@ class ListeningService : Service() {
             KeyEvent.KEYCODE_MEDIA_NEXT,
             KeyEvent.KEYCODE_MEDIA_PREVIOUS,
             KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
             -> if (isPress) pressed(PREVIOUS)
             KeyEvent.KEYCODE_HEADSETHOOK,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,

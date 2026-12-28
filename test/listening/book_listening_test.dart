@@ -317,6 +317,40 @@ void main() {
       listening.dispose();
     });
 
+    test('a voice tried before the first word is there keeps the place, and '
+        'the buttons know it', () async {
+      final loading = speech.opening = Completer();
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      expect(listening.status, ListeningStatus.preparing);
+      expect(listening.words!.ranges.single, (block: 2, start: 0, end: 12));
+      listening.next();
+      expect(listening.words!.ranges.single.start, 13);
+      unawaited(listening.tryVoice('A bell rang.'));
+      loading.complete();
+      await settle();
+      expect(speech.said, ['A bell rang.']);
+      speech.speakNext();
+      await settle();
+      expect(listening.status, ListeningStatus.paused);
+      expect(listening.place, (chapter: 'c1', block: 2, offset: 13));
+      listening.dispose();
+    });
+
+    test('moved while a sample is paused, the book stays there', () async {
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      unawaited(listening.tryVoice('A bell rang.'));
+      await settle();
+      listening.pause();
+      await listening.waitAt((chapter: 'c1', block: 3, offset: 0));
+      expect(listening.isTrying, isFalse);
+      await listening.endSample();
+      expect(listening.status, ListeningStatus.paused);
+      expect(listening.place, (chapter: 'c1', block: 3, offset: 0));
+      listening.dispose();
+    });
+
     test('gets ready without a sound, and moves without one', () async {
       await listening.getReady((chapter: 'c1', block: 0, offset: 0));
       await settle();

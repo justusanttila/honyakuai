@@ -15,6 +15,9 @@ class FakeSpeech implements SpeechOutput {
   void Function(SpokenSentence)? _onStart;
   bool _allMade = false;
   Object? openError;
+
+  /// Holds up the loading of the voice until it is done.
+  Completer<void>? opening;
   Duration madeIn = const Duration(milliseconds: 500);
 
   /// How long each sentence takes.
@@ -32,6 +35,7 @@ class FakeSpeech implements SpeechOutput {
   @override
   Future<void> open(ListeningSettings settings) async {
     log.add('open');
+    await opening?.future;
     if (openError case final error?) throw error;
   }
 
