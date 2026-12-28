@@ -122,6 +122,8 @@ class _HoverArrowState extends State<_HoverArrow> {
   }
 }
 
+/// The buttons over the page, with the chapter's title between them. On a
+/// phone they leave it no room, so there it has a line of its own below.
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.title,
@@ -152,8 +154,14 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final name = _ChapterName(
+      title: title,
+      colors: colors,
+      maxLines: narrow ? 2 : 1,
+      onTap: onContents,
+    );
+    final buttons = SizedBox(
       height: 48,
       child: Row(
         children: [
@@ -164,46 +172,7 @@ class _TopBar extends StatelessWidget {
             color: colors.muted,
             onPressed: onClose,
           ),
-          // Tapping the chapter title opens the Contents sheet.
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Tooltip(
-                message: 'Contents',
-                child: InkWell(
-                  key: const Key('reader-title-contents'),
-                  onTap: onContents,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: colors.muted,
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          Icons.arrow_drop_down,
-                          size: 20,
-                          color: colors.muted,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          Expanded(child: narrow ? const SizedBox.shrink() : name),
           IconButton(
             key: const Key('reader-bookmark'),
             tooltip: bookmarked ? 'Remove bookmark' : 'Bookmark this page',
@@ -236,7 +205,66 @@ class _TopBar extends StatelessWidget {
         ],
       ),
     );
+    if (!narrow) return buttons;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        buttons,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: name,
+        ),
+      ],
+    );
   }
+}
+
+/// The title of the chapter shown. Tapping it opens the Contents sheet.
+class _ChapterName extends StatelessWidget {
+  const _ChapterName({
+    required this.title,
+    required this.colors,
+    required this.maxLines,
+    required this.onTap,
+  });
+
+  final String title;
+  final ReaderColors colors;
+  final int maxLines;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    heightFactor: 1,
+    child: Tooltip(
+      message: 'Contents',
+      child: InkWell(
+        key: const Key('reader-title-contents'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: maxLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(color: colors.muted),
+                ),
+              ),
+              Icon(Icons.arrow_drop_down, size: 20, color: colors.muted),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _BottomBar extends StatelessWidget {

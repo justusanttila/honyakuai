@@ -4,8 +4,8 @@ import 'package:read_aloud/read_aloud.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../../services/app_logger.dart';
-import '../../../services/background_work.dart';
 import '../domain/listening_settings.dart';
+import 'phone_player.dart' show PhonePlayer;
 
 /// Makes a text into speech and plays it.
 abstract class SpeechOutput {
@@ -13,8 +13,25 @@ abstract class SpeechOutput {
   /// time when it is on the device.
   Future<void> open(ListeningSettings settings);
 
-  /// The sentences of [text] as they are made, in the voice last opened.
-  Stream<SpokenSentence> read(String text, ListeningSettings settings);
+  /// How words sound that the app has learned; the voices follow it as it
+  /// changes.
+  WordReadings get readings;
+
+  /// The words of [text] the voice last opened can only guess, or none for a
+  /// service, which reads in its own way.
+  Future<List<UnknownWord>> unknownWords(String text);
+
+  /// How a word sounds that the user wrote as [respelling], in the voice's
+  /// symbols; null when nothing in it can be said.
+  Future<String?> soundOf(String respelling);
+
+  /// The sentences of [text] from [from] on as they are made, in the voice
+  /// last opened.
+  Stream<SpokenSentence> read(
+    String text,
+    ListeningSettings settings, {
+    int from = 0,
+  });
 
   /// Plays [sentences] to the end, or until [stop]. [onStart] is called as
   /// the voice gets to each.
@@ -44,8 +61,8 @@ abstract class SpeechOutput {
 /// The last ten minutes or so stay in memory, whichever voice read them:
 /// going back is immediate, and a service isn't paid for them twice.
 ///
-/// While a voice plays, the screen stays on, and Android keeps the app going
-/// when the user turns it off.
+/// While a voice plays, the screen stays on. When the user turns it off, the
+/// player on Android keeps the app going ([PhonePlayer]).
 class VoiceOutput implements SpeechOutput {
   VoiceOutput({
     required Future<ModelStore> Function() store,
@@ -66,6 +83,24 @@ class VoiceOutput implements SpeechOutput {
   })
   connect;
 
+  @override
+  final readings = WordReadings();
+  Future<Map<EnglishAccent, EnglishPronouncer>>? _loading;
+
+  Future<Map<EnglishAccent, EnglishPronouncer>> get _pronouncers =>
+      _loading ??= EnglishPronouncer.loadAll(readings: readings);
+
+  @override
+  Future<List<UnknownWord>> unknownWords(String text) async => _online != null
+      ? const []
+      : unknownWordsIn(text, (await _pronouncers)[EnglishAccent.american]!);
+
+  @override
+  Future<String?> soundOf(String respelling) async => readingOfRespelling(
+    respelling,
+    (await _pronouncers)[EnglishAccent.american]!,
+  );
+
   final _player = SpeechPlayer();
   final _memory = SpeechMemory();
   Future<SpeechEngine>? _engine;
@@ -76,6 +111,8 @@ class VoiceOutput implements SpeechOutput {
   Future<void> open(ListeningSettings settings) async {
     final service = settings.service;
     if (service == null) {
+      _online?.close();
+      _online = null;
       final opening = _engine ??= _open();
       try {
         final engine = await opening;
@@ -116,42 +153,47 @@ class VoiceOutput implements SpeechOutput {
   Future<SpeechEngine> _open() async => SpeechEngine.open(
     SpeechModel.kokoro,
     await _store(),
-    pronouncers: await EnglishPronouncer.loadAll(),
+    pronouncers: await _pronouncers,
   );
 
   @override
-  Stream<SpokenSentence> read(String text, ListeningSettings settings) =>
-      _reader!.read(
-        text,
-        voice: settings.service == null
-            ? settings.voice
-            : settings.onlineVoice!.voice.id,
-        speed: settings.speed,
-      );
+  Stream<SpokenSentence> read(
+    String text,
+    ListeningSettings settings, {
+    int from = 0,
+  }) => _reader!.read(
+    text,
+    voice: settings.service == null
+        ? settings.voice
+        : settings.onlineVoice!.voice.id,
+    speed: settings.speed,
+    crowd: settings.crowd,
+    from: from,
+  );
 
   @override
   Future<void> play(
     Stream<SpokenSentence> sentences, {
     required void Function(SpokenSentence) onStart,
   }) async {
-    _keepGoing(true);
+    _keepScreenOn(true);
     try {
       await _player.play(sentences, onStart: onStart, waitsForMaking: false);
     } finally {
-      _keepGoing(false);
+      _keepScreenOn(false);
     }
   }
 
   @override
   void pause() {
     _player.pause();
-    _keepGoing(false);
+    _keepScreenOn(false);
   }
 
   @override
   void resume() {
     _player.resume();
-    _keepGoing(true);
+    _keepScreenOn(true);
   }
 
   @override
@@ -185,16 +227,9 @@ class VoiceOutput implements SpeechOutput {
     }
   }
 
-  void _keepGoing(bool on) {
-    if (on) {
-      BackgroundWork.instance.hold(this, 'Reading aloud');
-    } else {
-      BackgroundWork.instance.release(this);
-    }
-    unawaited(
-      WakelockPlus.toggle(enable: on).catchError((Object e, StackTrace st) {
-        AppLogger().e('Keeping the screen on failed', error: e, stackTrace: st);
-      }),
-    );
-  }
+  void _keepScreenOn(bool on) => unawaited(
+    WakelockPlus.toggle(enable: on).catchError((Object e, StackTrace st) {
+      AppLogger().e('Keeping the screen on failed', error: e, stackTrace: st);
+    }),
+  );
 }

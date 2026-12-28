@@ -21,6 +21,7 @@ const _online = ListeningSettings(
     OnlineSpeechService.venice: (
       model: _model,
       voice: SpeechVoice('eve', 'Eve'),
+      crowd: ['ann', 'bob', 'cid'],
     ),
   },
 );
@@ -37,6 +38,14 @@ void main() {
       expect(back.onlineVoice!.model.id, 'maker/voice');
       expect(back.onlineVoice!.model.speeds, (min: 0.5, max: 2.0));
       expect(back.onlineVoice!.voice.name, 'Eve');
+      expect(back.crowd, ['ann', 'bob', 'cid']);
+    });
+
+    test('remember whether the AI is asked, or that the user is', () {
+      for (final asks in [true, false, null]) {
+        final settings = _online.copyWith(asksAi: () => asks);
+        expect(stored(settings.toJson()).asksAi, asks);
+      }
     });
 
     test('of before there were services still hold', () {
@@ -86,6 +95,18 @@ void main() {
     await output.open(_online);
     expect(await output.read(text, _online).length, 2);
     expect(asked, hasLength(2));
+
+    // What two people say at once is read by two others.
+    asked.clear();
+    expect(await output.read('""Yes!"" they said.', _online).length, 2);
+    expect(
+      [for (final body in asked) (body['voice'], body['input'])],
+      unorderedEquals([
+        ('ann', '"Yes!"'),
+        ('bob', '"Yes!"'),
+        ('eve', 'they said.'),
+      ]),
+    );
     await output.close();
   });
 

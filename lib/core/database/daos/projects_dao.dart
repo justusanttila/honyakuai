@@ -25,14 +25,13 @@ class ProjectsDao extends DatabaseAccessor<AppDatabase>
   Future<Project?> getProject(int id) =>
       (select(projects)..where((p) => p.id.equals(id))).getSingleOrNull();
 
-  Future<int> createProject(String name) => into(projects).insert(
-    ProjectsCompanion.insert(name: name, createdAt: DateTime.now()),
-  );
+  Future<int> createProject(String name) => into(
+    projects,
+  ).insert(ProjectsCompanion.insert(name: name, createdAt: DateTime.now()));
 
-  Future<void> renameProject(int id, String name) =>
-      (update(projects)..where((p) => p.id.equals(id))).write(
-        ProjectsCompanion(name: Value(name)),
-      );
+  Future<void> renameProject(int id, String name) => (update(
+    projects,
+  )..where((p) => p.id.equals(id))).write(ProjectsCompanion(name: Value(name)));
 
   /// Sets what the series' translations do with honorifics (`Honorifics`
   /// by name); null goes by the choice in Settings.
@@ -81,10 +80,13 @@ class ProjectsDao extends DatabaseAccessor<AppDatabase>
     }
   });
 
-  /// Removes the project row and its glossary. The caller deletes the
+  /// Removes the project row, its glossary and how its names are said. The caller deletes the
   /// project's books first.
   Future<void> deleteProject(int id) async {
     await customStatement('DELETE FROM shelf_series WHERE project_id = ?', [
+      id,
+    ]);
+    await customStatement('DELETE FROM word_readings WHERE project_id = ?', [
       id,
     ]);
     await (delete(glossaryEntries)..where((g) => g.projectId.equals(id))).go();

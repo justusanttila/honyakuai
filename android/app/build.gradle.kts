@@ -33,6 +33,25 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Only the processors the build is for. Flutter leaves out its own
+        // code for the others, but not that of libraries such as ONNX
+        // Runtime, which made an APK for 64-bit ARM 55 MB larger.
+        val abis = mapOf(
+            "android-arm" to "armeabi-v7a",
+            "android-arm64" to "arm64-v8a",
+            "android-x64" to "x86_64",
+        )
+        val wanted = (project.findProperty("target-platform") as String?)
+            ?.split(",")
+            ?.mapNotNull { abis[it] }
+            .orEmpty()
+        if (wanted.isNotEmpty() && project.findProperty("split-per-abi") != "true") {
+            ndk {
+                abiFilters.clear()
+                abiFilters.addAll(wanted)
+            }
+        }
     }
 
     // The release key: android/key.properties (written from the repository's

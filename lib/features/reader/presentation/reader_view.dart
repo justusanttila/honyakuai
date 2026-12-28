@@ -15,11 +15,16 @@ import '../../../core/platform/volume_keys.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
 import '../../books/presentation/book_navigation.dart';
+import '../../listening/data/phone_player.dart';
 import '../../listening/domain/book_listening.dart';
+import '../../listening/domain/listening_text.dart';
+import '../../listening/domain/word_learning.dart';
 import '../../listening/listening_beta.dart';
 import '../../listening/listening_providers.dart';
 import '../../listening/presentation/listening_bar.dart';
 import '../../listening/presentation/listening_sheet.dart';
+import '../../listening/presentation/unknown_words_dialog.dart';
+import '../../books/data/book_image_store.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/selected_place.dart';
 import '../../review/presentation/review_providers.dart';
@@ -32,9 +37,10 @@ import '../../translation/presentation/providers/translation_state_provider.dart
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../../../core/language/languages.dart';
+import '../../../core/providers/ai_service_provider.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/utils/open_link.dart';
-import '../../../services/background_work.dart';
+import '../../../services/app_logger.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../data/reader_images.dart';
 import '../data/reader_search_source.dart';
@@ -687,7 +693,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
 
   @override
   void _openChapter(int index, _Target target, {bool byVoice = false}) {
-    if (!byVoice) _follows = false;
+    if (!byVoice) _turnedByHand();
     setState(() {
       _chapter = index;
       _target = target;
@@ -998,8 +1004,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _clearSelection();
     _scrolled = false;
     if (_scrub == null) _turned = true;
-    // Turned by hand, the pages stop following the voice.
-    if (index != _voiceGoal) _follows = false;
+    if (index != _voiceGoal) _turnedByHand();
     _voiceGoal = null;
     final span = _shown?.$1;
     if (span != null && span.pages != null) _chapter = span.chapter;
@@ -1964,7 +1969,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         // Typing in the search bar turns no pages.
         if (_searchFocus.hasFocus) return KeyEventResult.ignored;
         if (key == LogicalKeyboardKey.space && (_listening?.isOn ?? false)) {
-          if (event is KeyDownEvent) _listening!.toggle();
+          if (event is KeyDownEvent) _toggleVoice();
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.arrowRight ||

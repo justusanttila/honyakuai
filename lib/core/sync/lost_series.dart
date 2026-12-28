@@ -19,7 +19,7 @@ Future<void> foldLostSeries(GeneratedDatabase db, RowConflict conflict) async {
 }
 
 /// Deletes series [from] if it holds no books, after giving series [into]
-/// the glossary terms it lacks and the shelves [from] was on. Returns
+/// the glossary terms and readings it lacks and the shelves [from] was on. Returns
 /// whether it did.
 Future<bool> foldEmptySeries(
   AppDatabase db, {
@@ -49,6 +49,7 @@ Future<bool> foldEmptySeries(
               projectId: Value(into),
             ),
   ]);
+  await db.wordReadingsDao.copy(from: from, into: into);
   await db.shelvesDao.copyShelves(from, into);
   await db.projectsDao.deleteProject(from);
   return true;

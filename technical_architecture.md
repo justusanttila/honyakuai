@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, iOS, Windows, macOS and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 31),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 34),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -89,6 +89,7 @@ lib/
 | `glossary_entries` | Term, preferred English, reading, gender, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
 | `bookmarks` | A paragraph marked in the reader, by its row, so it holds when the chapter is translated again. |
 | `summary_lines` | What happens in a chapter, a line on the paragraph it is about (schema 29). `outdated` marks one whose text was edited by hand since. |
+| `word_readings` | How a name is said aloud, one per word and series (schema 34): `symbols` for the voice, empty when the AI had no usable answer, and `respelling` when the user wrote it. Synced with the library. |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 | `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
@@ -878,16 +879,42 @@ keeps the last ten minutes or so of audio (`SpeechMemory`), and going back
 starts where a piece that was read began (`_heard`), so it finds that audio:
 the voice is there at once, and a service isn't paid twice.
 
+**Android's player.** While the book is read, `PhonePlayer`
+(listening/data/phone_player.dart) keeps Android's own player up to date:
+the notification drawer, the lock screen and headphone buttons.
+`ListeningService.kt` holds the media session in a foreground service of type
+`mediaPlayback`, which keeps the voice going out of view, pauses it for calls,
+other apps' audio and pulled out headphones, and sends each button to Dart.
+Android draws the player and takes its colours from the book's cover, or from
+the app's icon without one. The app has no Android tests: the service was
+tried with Robolectric when it was made.
+
+**Unknown words.** The voice on the device guesses words its dictionary
+lacks. `WordLearning` (listening/domain/word_learning.dart) has the readings
+saved for the book's series, asks the translating model for the missing ones
+(only the words, a sentence with each, and what the glossary says of the
+original) and hands them to the voice through the `WordReadings` it shares
+with it. `ListeningSettings.asksAi` says when: null asks the user when a
+chapter with unknown words is started (`showUnknownWords`), true asks right
+after a translation run (`readingsAfterRunProvider`, not after a stopped one)
+and when an older chapter is started, false never. Later chapters are asked
+for while the one before is read, without a question. The user hears and
+corrects them in `PronunciationsScreen`. The voices of a service read in
+their own way and take none of this.
+
 The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
 the words being read (`_MatchMarks.spoken`) and turns to the page the voice is
-on, also in the middle of a sentence. A page turned by hand ends the
-following until the voice's page is shown again or "Back to the voice" is
-pressed; a selection, a search or a finger on the page only holds it up. Pages
-the voice turns count as read. While it reads, the volume buttons set the
+on, also in the middle of a sentence. When a page turned by hand
+has lain still for a moment, the voice goes on from its top (`_bringVoice`),
+unless the sentence being read ends there anyway; a selection, a search or a
+finger on the page holds both up. Paused, it stays where it was, "Back to the
+voice" leads there, and going on starts from the page shown (`_toggleVoice`).
+Pages the voice turns count as read. What stands in stacked quotes is said by
+two or three voices together (`ListeningSettings.crowd`), and a service is
+paid for each. While it reads, the volume buttons set the
 volume, the space bar pauses, the screen stays on (`wakelock_plus`), and
-Android keeps the app going through `BackgroundWork`; without that, and on
-iOS, it pauses when the app goes out of view. There are no lock screen
-controls yet.
+Android's player keeps the app going; on iOS it pauses when the app goes out
+of view.
 
 ONNX Runtime needs iOS 16 and macOS 14, which sets the app's lowest versions.
 The plugins are in every build, beta or not.

@@ -39,7 +39,10 @@ import '../helpers/queue_backend.dart';
 import '../helpers/texts.dart';
 
 /// A book of two chapters, the first long enough for several pages.
-Future<AppDatabase> readerDatabase({bool picture = false}) async {
+Future<AppDatabase> readerDatabase({
+  bool picture = false,
+  int longer = 0,
+}) async {
   final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
   await db.seedBook('book', title: '本');
   final chapters = [
@@ -47,7 +50,8 @@ Future<AppDatabase> readerDatabase({bool picture = false}) async {
       'Opening',
       [
         for (var i = 1; i <= 24; i++)
-          'Paragraph $i of the opening, which goes on for a while to fill the page.',
+          'Paragraph $i of the opening, which goes on for a while'
+              '${' and a while more' * longer} to fill the page.',
       ],
     ),
     ('Second', ['The second chapter begins.']),
@@ -125,6 +129,25 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   }
+
+  testWidgets('on a phone the chapter title has a line of its own under the '
+      'buttons, in a wide window it is between them', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    final title = find.byKey(const Key('reader-title-contents'));
+    final close = find.byTooltip('Close');
+    expect(
+      tester.getTopLeft(title).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(close).dy),
+    );
+
+    tester.view.physicalSize = const Size(900, 640);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(title).dy, tester.getCenter(close).dy);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
 
   testWidgets('shows the book a page at a time and remembers the place', (
     tester,

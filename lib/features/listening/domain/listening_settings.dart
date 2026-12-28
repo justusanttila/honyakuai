@@ -1,7 +1,12 @@
 import 'package:read_aloud/read_aloud.dart';
 
-/// A voice that a service makes, with what is needed to ask for it.
-typedef OnlineVoice = ({OnlineSpeechModel model, SpeechVoice voice});
+/// A voice that a service makes, with what is needed to ask for it, and the
+/// others that read with it what several people say at once.
+typedef OnlineVoice = ({
+  OnlineSpeechModel model,
+  SpeechVoice voice,
+  List<String> crowd,
+});
 
 /// Who reads, and how fast.
 class ListeningSettings {
@@ -10,6 +15,7 @@ class ListeningSettings {
     this.speed = 1,
     this.service,
     this.online = const {},
+    this.asksAi,
   });
 
   /// Reads the stored form. What isn't there or isn't known any more is as
@@ -31,6 +37,7 @@ class ListeningSettings {
       service: OnlineSpeechService.values
           .where((service) => service.id == json['service'])
           .firstOrNull,
+      asksAi: json['asksAi'] is bool ? json['asksAi'] as bool : null,
       online: {
         if (saved is Map)
           for (final service in OnlineSpeechService.values)
@@ -40,7 +47,14 @@ class ListeningSettings {
               'name': final String name,
             })
               if (OnlineSpeechModel.fromJson(model) case final model?)
-                service: (model: model, voice: SpeechVoice(id, name)),
+                service: (
+                  model: model,
+                  voice: SpeechVoice(id, name),
+                  crowd: [
+                    if (saved[service.id] case {'crowd': final List crowd})
+                      ...crowd.whereType<String>(),
+                  ],
+                ),
       },
     );
   }
@@ -62,17 +76,45 @@ class ListeningSettings {
   /// The voice of [service], once one is chosen.
   OnlineVoice? get onlineVoice => online[service];
 
+  /// The voices that together read what several people say at once.
+  List<String> get crowd => service == null
+      ? crowdFor(SpeechModel.kokoro.voices, voice)
+      : onlineVoice?.crowd ?? const [];
+
+  /// Whether the AI is asked how unknown words are said: without a question
+  /// each time, or never. Null asks the user.
+  final bool? asksAi;
+
+  /// The same with some of it changed. The two that can be null are given as
+  /// functions.
+  ListeningSettings copyWith({
+    String? voice,
+    double? speed,
+    OnlineSpeechService? Function()? service,
+    Map<OnlineSpeechService, OnlineVoice>? online,
+    bool? Function()? asksAi,
+  }) => ListeningSettings(
+    voice: voice ?? this.voice,
+    speed: speed ?? this.speed,
+    service: service == null ? this.service : service(),
+    online: online ?? this.online,
+    asksAi: asksAi == null ? this.asksAi : asksAi(),
+  );
+
   Map<String, Object?> toJson() => {
     'voice': voice,
     'speed': speed,
     'service': ?service?.id,
+    'asksAi': ?asksAi,
     if (online.isNotEmpty)
       'online': {
-        for (final MapEntry(:key, value: (:model, :voice)) in online.entries)
+        for (final MapEntry(:key, value: (:model, :voice, :crowd))
+            in online.entries)
           key.id: {
             'model': model.toJson(),
             'voice': voice.id,
             'name': voice.name,
+            if (crowd.isNotEmpty) 'crowd': crowd,
           },
       },
   };

@@ -6,6 +6,7 @@ import 'package:drift_row_sync/drift_row_sync.dart';
 import 'package:drift_row_sync/testing/memory_row_log.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/sync/lost_series.dart';
 import 'package:honyakuai/core/sync/sync_tables.dart';
 import 'package:honyakuai/core/utils/book_id.dart';
 import 'package:honyakuai/features/books/data/book_image_store.dart';
@@ -710,6 +711,69 @@ void main() {
     await b.sync.sync([libraryScope, book.id]);
     await a.sync.sync([libraryScope, book.id]);
     expect(await a.db.summariesDao.linesOf(book.id), isEmpty);
+  });
+
+  test('how names are said reaches the other device, and goes with a series '
+      'that is folded into another', () async {
+    final a = await device('a');
+    final b = await device('b');
+    final series = (await importBook(a)).projectId!;
+    await a.sync.sync([libraryScope]);
+    await b.sync.sync([libraryScope]);
+    final onB = (await b.db.projectsDao.getProjects()).single.id;
+
+    // Both asked the AI for the same name before they synced again.
+    await a.db.wordReadingsDao.learn(series, {'Ysolde': 'ɪzˈOldə'});
+    await b.db.wordReadingsDao.learn(onB, {'YSOLDE': 'ɪzˈOld', 'Kael': ''});
+    for (final d in [a, b, a]) {
+      await d.sync.sync([libraryScope]);
+    }
+    for (final (d, id) in [(a, series), (b, onB)]) {
+      final said = await d.db.wordReadingsDao.ofSeries(id);
+      expect([for (final r in said) r.word.toLowerCase()], ['kael', 'ysolde']);
+    }
+
+    // The user's own stays when the AI is asked again.
+    await a.db.wordReadingsDao.correct(
+      series,
+      'Ysolde',
+      symbols: 'ˈIzOld',
+      respelling: 'EYE-zold',
+    );
+    await a.db.wordReadingsDao.learn(series, {'ysolde': 'x'});
+    final other = await a.db.projectsDao.createProject('Other');
+    expect(await foldEmptySeries(a.db, from: other, into: series), isTrue);
+    final empty = await a.db.projectsDao.createProject('Empty');
+    await a.db.wordReadingsDao.learn(empty, {'Ysolde': 'y', 'Ren': 'ɹˈɛn'});
+    expect(await foldEmptySeries(a.db, from: empty, into: series), isTrue);
+    expect(
+      {
+        for (final r in await a.db.wordReadingsDao.ofSeries(series))
+          r.word.toLowerCase(): r.symbols,
+      },
+      {'kael': '', 'ren': 'ɹˈɛn', 'ysolde': 'ˈIzOld'},
+    );
+    expect(await a.db.wordReadingsDao.ofSeries(empty), isEmpty);
+  });
+
+  test('a database from version 33 can learn how names are said', () async {
+    final file = File('${tmp.path}/v33.sqlite');
+    final first = AppDatabase.connect(DatabaseConnection(NativeDatabase(file)));
+    await first.projectsDao.createProject('Saga');
+    await first.close();
+    final db = AppDatabase.connect(
+      DatabaseConnection(
+        NativeDatabase(
+          file,
+          setup: (raw) => raw.execute(
+            'DROP TABLE word_readings; PRAGMA user_version = 33;',
+          ),
+        ),
+      ),
+    );
+    addTearDown(db.close);
+    await db.wordReadingsDao.learn(1, {'Kael': 'kˈAl'});
+    expect((await db.wordReadingsDao.ofSeries(1)).single.symbols, 'kˈAl');
   });
 
   test('shelves, what is on them and read as is reach the other device; '

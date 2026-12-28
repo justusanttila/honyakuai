@@ -18,6 +18,7 @@ import 'daos/paragraphs_dao.dart';
 import 'daos/projects_dao.dart';
 import 'daos/shelves_dao.dart';
 import 'daos/summaries_dao.dart';
+import 'daos/word_readings_dao.dart';
 import 'tables/ai_sessions_table.dart';
 import 'tables/book_images_table.dart';
 import 'tables/books_table.dart';
@@ -26,6 +27,7 @@ import 'tables/glossary_table.dart';
 import 'tables/paragraphs_table.dart';
 import 'tables/projects_table.dart';
 import 'tables/shelves_table.dart';
+import 'tables/word_readings_table.dart';
 
 part 'app_database.g.dart';
 part 'app_database_migrations.dart';
@@ -47,6 +49,7 @@ part 'app_database_maintenance.dart';
     BookImages,
     Shelves,
     ShelfSeries,
+    WordReadingEntries,
   ],
   daos: [
     GlossaryDao,
@@ -58,6 +61,7 @@ part 'app_database_maintenance.dart';
     ShelvesDao,
     BookmarksDao,
     SummariesDao,
+    WordReadingsDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -73,7 +77,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   /// The version of the tables this build knows.
-  static const currentSchemaVersion = 33;
+  static const currentSchemaVersion = 34;
 
   @override
   int get schemaVersion => currentSchemaVersion;
