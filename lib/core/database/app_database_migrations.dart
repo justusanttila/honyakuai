@@ -361,6 +361,14 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
           );
         }
       }
+
+      if (from < 34 && to >= 34) {
+        // How names are said aloud, a list for each series.
+        final readings = await db
+            .customSelect('PRAGMA table_info(word_readings)')
+            .get();
+        if (readings.isEmpty) await m.createTable(db.wordReadingEntries);
+      }
     },
   );
 }

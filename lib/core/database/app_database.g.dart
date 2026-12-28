@@ -7668,6 +7668,460 @@ class ShelfSeriesCompanion extends UpdateCompanion<ShelfSeriesEntry> {
   }
 }
 
+class $WordReadingEntriesTable extends WordReadingEntries
+    with TableInfo<$WordReadingEntriesTable, WordReadingData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $WordReadingEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta(
+    'projectId',
+  );
+  @override
+  late final GeneratedColumn<int> projectId = GeneratedColumn<int>(
+    'project_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _wordMeta = const VerificationMeta('word');
+  @override
+  late final GeneratedColumn<String> word = GeneratedColumn<String>(
+    'word',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _symbolsMeta = const VerificationMeta(
+    'symbols',
+  );
+  @override
+  late final GeneratedColumn<String> symbols = GeneratedColumn<String>(
+    'symbols',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _respellingMeta = const VerificationMeta(
+    'respelling',
+  );
+  @override
+  late final GeneratedColumn<String> respelling = GeneratedColumn<String>(
+    'respelling',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    projectId,
+    word,
+    symbols,
+    respelling,
+    updatedAt,
+    uid,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'word_readings';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<WordReadingData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(
+        _projectIdMeta,
+        projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_projectIdMeta);
+    }
+    if (data.containsKey('word')) {
+      context.handle(
+        _wordMeta,
+        word.isAcceptableOrUnknown(data['word']!, _wordMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_wordMeta);
+    }
+    if (data.containsKey('symbols')) {
+      context.handle(
+        _symbolsMeta,
+        symbols.isAcceptableOrUnknown(data['symbols']!, _symbolsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_symbolsMeta);
+    }
+    if (data.containsKey('respelling')) {
+      context.handle(
+        _respellingMeta,
+        respelling.isAcceptableOrUnknown(data['respelling']!, _respellingMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  WordReadingData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return WordReadingData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}project_id'],
+      )!,
+      word: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}word'],
+      )!,
+      symbols: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}symbols'],
+      )!,
+      respelling: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}respelling'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
+    );
+  }
+
+  @override
+  $WordReadingEntriesTable createAlias(String alias) {
+    return $WordReadingEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class WordReadingData extends DataClass implements Insertable<WordReadingData> {
+  final int id;
+  final int projectId;
+  final String word;
+
+  /// The sound symbols of an American voice. Empty when the AI was asked and
+  /// had no usable answer: the voice guesses the word, and it isn't asked
+  /// again each time.
+  final String symbols;
+
+  /// What the user wrote for it, such as `shee-roh-GAH-nay`. Null for one
+  /// from the AI.
+  final String? respelling;
+  final DateTime updatedAt;
+
+  /// The row's id on every device, for sync (`drift_row_sync`).
+  final String? uid;
+  const WordReadingData({
+    required this.id,
+    required this.projectId,
+    required this.word,
+    required this.symbols,
+    this.respelling,
+    required this.updatedAt,
+    this.uid,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['project_id'] = Variable<int>(projectId);
+    map['word'] = Variable<String>(word);
+    map['symbols'] = Variable<String>(symbols);
+    if (!nullToAbsent || respelling != null) {
+      map['respelling'] = Variable<String>(respelling);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
+    return map;
+  }
+
+  WordReadingEntriesCompanion toCompanion(bool nullToAbsent) {
+    return WordReadingEntriesCompanion(
+      id: Value(id),
+      projectId: Value(projectId),
+      word: Value(word),
+      symbols: Value(symbols),
+      respelling: respelling == null && nullToAbsent
+          ? const Value.absent()
+          : Value(respelling),
+      updatedAt: Value(updatedAt),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
+    );
+  }
+
+  factory WordReadingData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return WordReadingData(
+      id: serializer.fromJson<int>(json['id']),
+      projectId: serializer.fromJson<int>(json['projectId']),
+      word: serializer.fromJson<String>(json['word']),
+      symbols: serializer.fromJson<String>(json['symbols']),
+      respelling: serializer.fromJson<String?>(json['respelling']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      uid: serializer.fromJson<String?>(json['uid']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'projectId': serializer.toJson<int>(projectId),
+      'word': serializer.toJson<String>(word),
+      'symbols': serializer.toJson<String>(symbols),
+      'respelling': serializer.toJson<String?>(respelling),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'uid': serializer.toJson<String?>(uid),
+    };
+  }
+
+  WordReadingData copyWith({
+    int? id,
+    int? projectId,
+    String? word,
+    String? symbols,
+    Value<String?> respelling = const Value.absent(),
+    DateTime? updatedAt,
+    Value<String?> uid = const Value.absent(),
+  }) => WordReadingData(
+    id: id ?? this.id,
+    projectId: projectId ?? this.projectId,
+    word: word ?? this.word,
+    symbols: symbols ?? this.symbols,
+    respelling: respelling.present ? respelling.value : this.respelling,
+    updatedAt: updatedAt ?? this.updatedAt,
+    uid: uid.present ? uid.value : this.uid,
+  );
+  WordReadingData copyWithCompanion(WordReadingEntriesCompanion data) {
+    return WordReadingData(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      word: data.word.present ? data.word.value : this.word,
+      symbols: data.symbols.present ? data.symbols.value : this.symbols,
+      respelling: data.respelling.present
+          ? data.respelling.value
+          : this.respelling,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      uid: data.uid.present ? data.uid.value : this.uid,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WordReadingData(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('word: $word, ')
+          ..write('symbols: $symbols, ')
+          ..write('respelling: $respelling, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, projectId, word, symbols, respelling, updatedAt, uid);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is WordReadingData &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.word == this.word &&
+          other.symbols == this.symbols &&
+          other.respelling == this.respelling &&
+          other.updatedAt == this.updatedAt &&
+          other.uid == this.uid);
+}
+
+class WordReadingEntriesCompanion extends UpdateCompanion<WordReadingData> {
+  final Value<int> id;
+  final Value<int> projectId;
+  final Value<String> word;
+  final Value<String> symbols;
+  final Value<String?> respelling;
+  final Value<DateTime> updatedAt;
+  final Value<String?> uid;
+  const WordReadingEntriesCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.word = const Value.absent(),
+    this.symbols = const Value.absent(),
+    this.respelling = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.uid = const Value.absent(),
+  });
+  WordReadingEntriesCompanion.insert({
+    this.id = const Value.absent(),
+    required int projectId,
+    required String word,
+    required String symbols,
+    this.respelling = const Value.absent(),
+    required DateTime updatedAt,
+    this.uid = const Value.absent(),
+  }) : projectId = Value(projectId),
+       word = Value(word),
+       symbols = Value(symbols),
+       updatedAt = Value(updatedAt);
+  static Insertable<WordReadingData> custom({
+    Expression<int>? id,
+    Expression<int>? projectId,
+    Expression<String>? word,
+    Expression<String>? symbols,
+    Expression<String>? respelling,
+    Expression<DateTime>? updatedAt,
+    Expression<String>? uid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (word != null) 'word': word,
+      if (symbols != null) 'symbols': symbols,
+      if (respelling != null) 'respelling': respelling,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (uid != null) 'uid': uid,
+    });
+  }
+
+  WordReadingEntriesCompanion copyWith({
+    Value<int>? id,
+    Value<int>? projectId,
+    Value<String>? word,
+    Value<String>? symbols,
+    Value<String?>? respelling,
+    Value<DateTime>? updatedAt,
+    Value<String?>? uid,
+  }) {
+    return WordReadingEntriesCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      word: word ?? this.word,
+      symbols: symbols ?? this.symbols,
+      respelling: respelling ?? this.respelling,
+      updatedAt: updatedAt ?? this.updatedAt,
+      uid: uid ?? this.uid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<int>(projectId.value);
+    }
+    if (word.present) {
+      map['word'] = Variable<String>(word.value);
+    }
+    if (symbols.present) {
+      map['symbols'] = Variable<String>(symbols.value);
+    }
+    if (respelling.present) {
+      map['respelling'] = Variable<String>(respelling.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WordReadingEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('word: $word, ')
+          ..write('symbols: $symbols, ')
+          ..write('respelling: $respelling, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   _$AppDatabase.connect(DatabaseConnection c) : super.connect(c);
@@ -7689,6 +8143,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $BookImagesTable bookImages = $BookImagesTable(this);
   late final $ShelvesTable shelves = $ShelvesTable(this);
   late final $ShelfSeriesTable shelfSeries = $ShelfSeriesTable(this);
+  late final $WordReadingEntriesTable wordReadingEntries =
+      $WordReadingEntriesTable(this);
   late final Index paragraphsUntranslated = Index(
     'paragraphs_untranslated',
     'CREATE INDEX paragraphs_untranslated ON paragraphs (chapter_id, position)',
@@ -7714,6 +8170,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final ShelvesDao shelvesDao = ShelvesDao(this as AppDatabase);
   late final BookmarksDao bookmarksDao = BookmarksDao(this as AppDatabase);
   late final SummariesDao summariesDao = SummariesDao(this as AppDatabase);
+  late final WordReadingsDao wordReadingsDao = WordReadingsDao(
+    this as AppDatabase,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -7732,6 +8191,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     bookImages,
     shelves,
     shelfSeries,
+    wordReadingEntries,
     paragraphsUntranslated,
     paragraphNotesParagraph,
     bookmarksParagraph,
@@ -13214,6 +13674,262 @@ typedef $$ShelfSeriesTableProcessedTableManager =
       ShelfSeriesEntry,
       PrefetchHooks Function()
     >;
+typedef $$WordReadingEntriesTableCreateCompanionBuilder =
+    WordReadingEntriesCompanion Function({
+      Value<int> id,
+      required int projectId,
+      required String word,
+      required String symbols,
+      Value<String?> respelling,
+      required DateTime updatedAt,
+      Value<String?> uid,
+    });
+typedef $$WordReadingEntriesTableUpdateCompanionBuilder =
+    WordReadingEntriesCompanion Function({
+      Value<int> id,
+      Value<int> projectId,
+      Value<String> word,
+      Value<String> symbols,
+      Value<String?> respelling,
+      Value<DateTime> updatedAt,
+      Value<String?> uid,
+    });
+
+class $$WordReadingEntriesTableFilterComposer
+    extends Composer<_$AppDatabase, $WordReadingEntriesTable> {
+  $$WordReadingEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get word => $composableBuilder(
+    column: $table.word,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get symbols => $composableBuilder(
+    column: $table.symbols,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get respelling => $composableBuilder(
+    column: $table.respelling,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$WordReadingEntriesTableOrderingComposer
+    extends Composer<_$AppDatabase, $WordReadingEntriesTable> {
+  $$WordReadingEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get word => $composableBuilder(
+    column: $table.word,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get symbols => $composableBuilder(
+    column: $table.symbols,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get respelling => $composableBuilder(
+    column: $table.respelling,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$WordReadingEntriesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $WordReadingEntriesTable> {
+  $$WordReadingEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get word =>
+      $composableBuilder(column: $table.word, builder: (column) => column);
+
+  GeneratedColumn<String> get symbols =>
+      $composableBuilder(column: $table.symbols, builder: (column) => column);
+
+  GeneratedColumn<String> get respelling => $composableBuilder(
+    column: $table.respelling,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+}
+
+class $$WordReadingEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $WordReadingEntriesTable,
+          WordReadingData,
+          $$WordReadingEntriesTableFilterComposer,
+          $$WordReadingEntriesTableOrderingComposer,
+          $$WordReadingEntriesTableAnnotationComposer,
+          $$WordReadingEntriesTableCreateCompanionBuilder,
+          $$WordReadingEntriesTableUpdateCompanionBuilder,
+          (
+            WordReadingData,
+            BaseReferences<
+              _$AppDatabase,
+              $WordReadingEntriesTable,
+              WordReadingData
+            >,
+          ),
+          WordReadingData,
+          PrefetchHooks Function()
+        > {
+  $$WordReadingEntriesTableTableManager(
+    _$AppDatabase db,
+    $WordReadingEntriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$WordReadingEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$WordReadingEntriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$WordReadingEntriesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> projectId = const Value.absent(),
+                Value<String> word = const Value.absent(),
+                Value<String> symbols = const Value.absent(),
+                Value<String?> respelling = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => WordReadingEntriesCompanion(
+                id: id,
+                projectId: projectId,
+                word: word,
+                symbols: symbols,
+                respelling: respelling,
+                updatedAt: updatedAt,
+                uid: uid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int projectId,
+                required String word,
+                required String symbols,
+                Value<String?> respelling = const Value.absent(),
+                required DateTime updatedAt,
+                Value<String?> uid = const Value.absent(),
+              }) => WordReadingEntriesCompanion.insert(
+                id: id,
+                projectId: projectId,
+                word: word,
+                symbols: symbols,
+                respelling: respelling,
+                updatedAt: updatedAt,
+                uid: uid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$WordReadingEntriesTable, WordReadingData>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $WordReadingEntriesTable,
+                    WordReadingData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$WordReadingEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $WordReadingEntriesTable,
+      WordReadingData,
+      $$WordReadingEntriesTableFilterComposer,
+      $$WordReadingEntriesTableOrderingComposer,
+      $$WordReadingEntriesTableAnnotationComposer,
+      $$WordReadingEntriesTableCreateCompanionBuilder,
+      $$WordReadingEntriesTableUpdateCompanionBuilder,
+      (
+        WordReadingData,
+        BaseReferences<
+          _$AppDatabase,
+          $WordReadingEntriesTable,
+          WordReadingData
+        >,
+      ),
+      WordReadingData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -13244,4 +13960,6 @@ class $AppDatabaseManager {
       $$ShelvesTableTableManager(_db, _db.shelves);
   $$ShelfSeriesTableTableManager get shelfSeries =>
       $$ShelfSeriesTableTableManager(_db, _db.shelfSeries);
+  $$WordReadingEntriesTableTableManager get wordReadingEntries =>
+      $$WordReadingEntriesTableTableManager(_db, _db.wordReadingEntries);
 }

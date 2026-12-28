@@ -31,27 +31,18 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
     }
   }
 
-  void update({String? voice, double? speed}) => _set(
-    ListeningSettings(
-      voice: voice ?? state.voice,
-      speed: speed ?? state.speed,
-      service: state.service,
-      online: state.online,
-    ),
-  );
+  void update({String? voice, double? speed}) =>
+      _set(state.copyWith(voice: voice, speed: speed));
+
+  /// Has the AI asked for unknown words without a question, never, or, with
+  /// null, only when the user says so.
+  void askAi(bool? asks) => _set(state.copyWith(asksAi: () => asks));
 
   /// Has [service] make the voice, or the device when it is null. The first
   /// time a service is used it reads with Kokoro, which is cheap everywhere,
   /// or else with its cheapest voice.
   Future<void> use(OnlineSpeechService? service) async {
-    _set(
-      ListeningSettings(
-        voice: state.voice,
-        speed: state.speed,
-        service: service,
-        online: state.online,
-      ),
-    );
+    _set(state.copyWith(service: () => service));
     if (service == null || state.online[service] != null) return;
     final List<OnlineSpeechModel> models;
     try {
@@ -72,10 +63,7 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
     OnlineSpeechModel model,
     SpeechVoice voice,
   ) => _set(
-    ListeningSettings(
-      voice: state.voice,
-      speed: state.speed,
-      service: state.service,
+    state.copyWith(
       online: {
         ...state.online,
         service: (
@@ -119,6 +107,20 @@ final speechOutputProvider = Provider<SpeechOutput Function()>(
             ref.read(settingsServiceProvider).getApiKeyFor(service.id),
       ),
 );
+
+/// Finds the words of a text that the voice on the device can only guess,
+/// apart from those in the readings it is given.
+final unknownWordFinderProvider =
+    Provider<
+      Future<Future<List<UnknownWord>> Function(String text)> Function(
+        WordReadings readings,
+      )
+    >(
+      (ref) => (readings) async {
+        final pronouncer = await EnglishPronouncer.load(readings: readings);
+        return (text) => unknownWordsIn(text, pronouncer);
+      },
+    );
 
 /// The voices a service has, with their prices.
 final onlineModelsProvider =

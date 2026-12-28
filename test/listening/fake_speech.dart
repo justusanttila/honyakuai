@@ -8,6 +8,21 @@ import 'package:read_aloud/read_aloud.dart';
 /// A voice without sound: each sentence is there at once, and the voice gets
 /// to the next one when the test says so.
 class FakeSpeech implements SpeechOutput {
+  @override
+  final readings = WordReadings();
+
+  /// What it can only guess, where a text has them.
+  List<String> strange = [];
+
+  @override
+  Future<List<UnknownWord>> unknownWords(String text) async => [
+    for (final word in strange)
+      if (text.contains(word)) UnknownWord(word, 'With $word.'),
+  ];
+
+  @override
+  Future<String?> soundOf(String respelling) async => 'ˈA$respelling';
+
   final log = <String>[];
   final _waiting = <SpokenSentence>[];
   final texts = <SpokenSentence, String>{};

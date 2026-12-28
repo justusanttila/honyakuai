@@ -165,7 +165,11 @@ class TranslationRunStats {
     this.epubPath,
     this.bookId,
     this.bookTitle,
+    this.translatedChapters = const {},
   });
+
+  /// The chapters it translated something of, by index.
+  final Set<int> translatedChapters;
 
   /// Why the app stopped the run by itself: the API key was refused, the
   /// account ran out of credit, or the provider stayed out of reach. The

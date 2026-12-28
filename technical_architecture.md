@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, iOS, Windows, macOS and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 31),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 34),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -89,6 +89,7 @@ lib/
 | `glossary_entries` | Term, preferred English, reading, gender, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
 | `bookmarks` | A paragraph marked in the reader, by its row, so it holds when the chapter is translated again. |
 | `summary_lines` | What happens in a chapter, a line on the paragraph it is about (schema 29). `outdated` marks one whose text was edited by hand since. |
+| `word_readings` | How a name is said aloud, one per word and series (schema 34): `symbols` for the voice, empty when the AI had no usable answer, and `respelling` when the user wrote it. Synced with the library. |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 | `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
@@ -877,6 +878,19 @@ an earlier one still had going ends when it isn't the latest. `VoiceOutput`
 keeps the last ten minutes or so of audio (`SpeechMemory`), and going back
 starts where a piece that was read began (`_heard`), so it finds that audio:
 the voice is there at once, and a service isn't paid twice.
+
+**Unknown words.** The voice on the device guesses words its dictionary
+lacks. `WordLearning` (listening/domain/word_learning.dart) has the readings
+saved for the book's series, asks the translating model for the missing ones
+(only the words, a sentence with each, and what the glossary says of the
+original) and hands them to the voice through the `WordReadings` it shares
+with it. `ListeningSettings.asksAi` says when: null asks the user when a
+chapter with unknown words is started (`showUnknownWords`), true asks right
+after a translation run (`readingsAfterRunProvider`, not after a stopped one)
+and when an older chapter is started, false never. Later chapters are asked
+for while the one before is read, without a question. The user hears and
+corrects them in `PronunciationsScreen`. The voices of a service read in
+their own way and take none of this.
 
 The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
 the words being read (`_MatchMarks.spoken`) and turns to the page the voice is

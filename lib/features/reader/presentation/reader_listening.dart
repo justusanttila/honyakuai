@@ -28,6 +28,15 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// Whether books are translated to English.
   bool _english = false;
 
+  /// How the series' names are said, once the voice or its sheet needs them;
+  /// null in it for a book without a series.
+  Future<WordLearning?>? _names;
+
+  /// The chapters whose words were looked at, each once while the reader is
+  /// open, and what the user said when asked about them.
+  final _wordsSeen = <String>{};
+  bool? _asksAi;
+
   _ReaderViewState get _state => this as _ReaderViewState;
 
   void _openChapter(int index, _Target target, {bool byVoice = false});
@@ -126,7 +135,7 @@ mixin _Listening on ConsumerState<ReaderView> {
       isScrollControlled: true,
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.75,
-        child: ListeningSheet(listening: _voice),
+        child: ListeningSheet(listening: _voice, names: _namesHere()),
       ),
     );
     if (start == true && mounted) await _listen(from: from);
@@ -138,7 +147,56 @@ mixin _Listening on ConsumerState<ReaderView> {
     load: _state._textForSearch,
     settings: () => ref.read(listeningSettingsProvider),
     onMoved: _followVoice,
+    learn: _learnWords,
   )..addListener(_voiceChanged);
+
+  Future<WordLearning?> _namesHere() => _names ??= WordLearning.ofBook(
+    ref.read(databaseProvider),
+    widget.bookId,
+    _voice.output.readings,
+  );
+
+  /// How long the voice waits at the start for names that are asked for
+  /// without a question. What comes later is right from then on.
+  static const _waitsForNames = Duration(seconds: 20);
+
+  /// Has the AI say how the unknown words of a chapter are said: after
+  /// asking the user when the voice starts there, or by itself when they
+  /// chose that. Nothing here keeps the voice from reading.
+  Future<void> _learnWords(ListeningText text, {required bool first}) async {
+    try {
+      final names = await _namesHere();
+      final asks = ref.read(listeningSettingsProvider).asksAi ?? _asksAi;
+      if (!mounted || names == null || asks == false) return;
+      // Of a chapter after this one nothing is asked before the user agreed.
+      if (asks == null && !first) return;
+      final ai = ref.read(aiServiceProvider);
+      final chapter = '${text.chapter} ${text.isComplete}';
+      if (ai == null || !_wordsSeen.add(chapter)) return;
+      final words = names.missing(await _voice.output.unknownWords(text.text));
+      if (!mounted || words.isEmpty) return;
+      final model = readingModelFor(ai);
+      if (asks == null) {
+        final agreed = await showUnknownWords(
+          context,
+          words: words,
+          learn: () => names.learn(words, model),
+          onAlways: () =>
+              ref.read(listeningSettingsProvider.notifier).askAi(true),
+        );
+        _asksAi = agreed;
+        // The setting can still be changed to ask by itself.
+        if (!agreed) _wordsSeen.remove(chapter);
+        return;
+      }
+      final learning = names.learn(words, model);
+      await (first
+          ? learning.timeout(_waitsForNames, onTimeout: () {})
+          : learning);
+    } catch (e) {
+      AppLogger().w('Could not learn how names are said', error: e);
+    }
+  }
 
   /// Where the page shown starts.
   ListeningPlace? _topOfPage() {
@@ -355,6 +413,7 @@ mixin _Listening on ConsumerState<ReaderView> {
     _listening?.removeListener(_voiceChanged);
     _listening?.dispose();
     _listening = null;
+    unawaited(_names?.then((names) => names?.dispose()));
   }
 }
 

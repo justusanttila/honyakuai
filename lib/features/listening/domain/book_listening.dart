@@ -51,6 +51,7 @@ class BookListening extends ChangeNotifier {
     required this.load,
     required this.settings,
     this.onMoved,
+    this.learn,
   });
 
   final SpeechOutput output;
@@ -63,6 +64,12 @@ class BookListening extends ChangeNotifier {
   /// Called several times a second while the voice speaks, as it moves on
   /// within a sentence.
   final VoidCallback? onMoved;
+
+  /// Called with a chapter's text before it is read, to learn how the names
+  /// in it are said. The voice waits for it at the start ([first]); a later
+  /// chapter is handed over while the one before it is read.
+  final Future<void> Function(ListeningText text, {required bool first})?
+  learn;
 
   ListeningStatus _status = ListeningStatus.off;
   ListeningStatus get status => _status;
@@ -221,7 +228,15 @@ class BookListening extends ChangeNotifier {
       if (chapter == null) throw StateError('the chapter could not be opened');
       final text = ListeningText.of(chapter);
       final start = first?.call(text) ?? 0;
+      if (first != null) {
+        await learn?.call(text, first: true);
+        if (run != _run) return;
+      } else if (learn case final learn?) {
+        // It may have been translated since the chapter before began.
+        unawaited(learn(text, first: false));
+      }
       first = null;
+      unawaited(_learnNext(key));
       await for (final sentence in _read(run, text.text, from: start)) {
         _places[sentence] = _Spoken(text, sentence.start, sentence.end);
         yield sentence;
@@ -241,6 +256,18 @@ class BookListening extends ChangeNotifier {
       }
       key = next.key;
     }
+  }
+
+  /// Hands over the chapter after [key], if there is one to read.
+  Future<void> _learnNext(String key) async {
+    final learn = this.learn;
+    final now = book();
+    final at = now?.indexOfKey(key) ?? -1;
+    if (learn == null || at < 0) return;
+    final next = now!.chapters.elementAtOrNull(at + 1);
+    if (next == null || next.isMissing) return;
+    final chapter = await load(next);
+    if (chapter != null) await learn(ListeningText.of(chapter), first: false);
   }
 
   void _finish(String ending) {

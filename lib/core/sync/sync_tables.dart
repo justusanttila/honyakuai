@@ -94,6 +94,17 @@ List<SyncedTable> honyakuSyncTables() => [
         'ELSE (SELECT uid FROM projects WHERE id = {row}.project_id) '
         "|| '/term/' || {row}.term END",
   ),
+  // How names are said aloud, in the same way: one for a word in a series.
+  // Builds before it leave these rows alone.
+  const SyncedTable(
+    'word_readings',
+    columns: ['word', 'symbols', 'respelling', 'updated_at', 'project_id'],
+    scope: RowScope.fixed(libraryScope),
+    references: {'project_id': 'projects'},
+    uidFrom:
+        '(SELECT uid FROM projects WHERE id = {row}.project_id) '
+        "|| '/reading/' || lower({row}.word)",
+  ),
   // Shelves and what is on them belong to the library, like the series:
   // every device sees every shelf, whichever books it holds, so a shelf
   // can be the unit a device chooses to keep ("sync this shelf").
