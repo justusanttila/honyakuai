@@ -25,7 +25,11 @@ final aiServiceProvider = Provider.autoDispose<AIService?>((ref) {
 
 /// Notifier for managing available models
 class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
-  ModelsNotifier(this.ref) : super(const AsyncValue.data([])) {
+  ModelsNotifier(
+    this.ref, {
+    Future<List<String>> Function(AIProvider provider, String apiKey)? fetch,
+  }) : _fetch = fetch ?? AIService.fetchModels,
+       super(const AsyncValue.data([])) {
     // Listen to provider changes and reset models
     ref.listen(aiProviderProvider, (previous, next) {
       state = const AsyncValue.data([]);
@@ -34,18 +38,38 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
 
   final Ref ref;
 
-  Future<void> fetchModels() async {
+  /// Asks a provider for its models; tests answer themselves.
+  final Future<List<String>> Function(AIProvider provider, String apiKey)
+  _fetch;
+
+  /// Counts the lists asked for; only the latest is shown.
+  int _asked = 0;
+
+  /// Asks the provider in use for its models. Returns false when another one
+  /// was chosen, or asked again, before the answer came: that answer is for
+  /// the past, and the new provider doesn't have those models.
+  Future<bool> fetchModels() async {
     final apiKey = ref.read(apiKeyProvider) ?? '';
     final provider = ref.read(currentAiProviderProvider);
+
+    final asked = ++_asked;
+    bool isLate() =>
+        !mounted ||
+        asked != _asked ||
+        ref.read(currentAiProviderProvider) != provider;
 
     state = const AsyncValue.loading();
 
     try {
-      final models = await AIService.fetchModels(provider, apiKey);
-      state = AsyncValue.data(models);
-    } catch (e) {
-      state = AsyncValue.error(e, StackTrace.current);
+      final models = await _fetch(provider, apiKey);
+      if (!isLate()) state = AsyncValue.data(models);
+    } catch (e, stack) {
+      if (!isLate()) state = AsyncValue.error(e, stack);
     }
+    if (!isLate()) return true;
+    // Nobody asked the new provider yet.
+    if (mounted && asked == _asked) state = const AsyncValue.data([]);
+    return false;
   }
 
   Future<void> fetchAndValidateModels() async {
@@ -55,11 +79,13 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
       return;
     }
 
-    await fetchModels();
+    if (!await fetchModels()) return;
 
     if (state.hasError) {
-      AppLogger()
-          .w('Model fetch failed, keeping saved model', error: state.error);
+      AppLogger().w(
+        'Model fetch failed, keeping saved model',
+        error: state.error,
+      );
       return;
     }
 
@@ -74,7 +100,8 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
     if (!models.contains(savedModel)) {
       final firstModel = models.first;
       AppLogger().i(
-          'Saved model "$savedModel" not found in available models, auto-selecting "$firstModel"');
+        'Saved model "$savedModel" not found in available models, auto-selecting "$firstModel"',
+      );
       ref.read(selectedModelProvider.notifier).state = firstModel;
     }
   }
@@ -83,8 +110,8 @@ class ModelsNotifier extends StateNotifier<AsyncValue<List<String>>> {
 /// Provider for available models with manual fetching
 final availableModelsProvider =
     StateNotifierProvider<ModelsNotifier, AsyncValue<List<String>>>((ref) {
-  return ModelsNotifier(ref);
-});
+      return ModelsNotifier(ref);
+    });
 
 /// Provider for automatic model fetching and validation on startup
 final modelsAutoFetchProvider = FutureProvider<void>((ref) async {
