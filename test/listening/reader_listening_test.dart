@@ -604,12 +604,9 @@ void main() {
     );
     await settle(tester);
     expect(names(), hasLength(greaterThan(1)), reason: 'the list stays open');
-    await tester.tapAt(const Offset(200, 5));
+    await tester.tap(find.byTooltip('Close the list'));
     await settle(tester);
-    if (voices.evaluate().isEmpty) {
-      await tester.tap(find.byTooltip('Voice and speed'));
-      await settle(tester);
-    }
+    expect(find.byType(MenuItemButton), findsNothing);
     await tester.tap(voices);
     await settle(tester);
     expect(names().first, 'Tilly, UK female');

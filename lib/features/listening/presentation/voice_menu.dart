@@ -166,16 +166,30 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
           search: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              MenuSearchField(
-                controller: _search,
-                hint: widget.hint,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: () {
-                  if (_search.text.trim().isEmpty || _found.isEmpty) return;
-                  final first = _found.first.$2;
-                  _menu.close();
-                  widget.onChosen(first);
-                },
+              Row(
+                children: [
+                  Expanded(
+                    child: MenuSearchField(
+                      controller: _search,
+                      hint: widget.hint,
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: () {
+                        if (_search.text.trim().isEmpty || _found.isEmpty) {
+                          return;
+                        }
+                        final first = _found.first.$2;
+                        _menu.close();
+                        widget.onChosen(first);
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close the list',
+                    icon: const Icon(Icons.close),
+                    onPressed: _menu.close,
+                  ),
+                  const SizedBox(width: 4),
+                ],
               ),
               _tags(),
             ],
