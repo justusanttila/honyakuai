@@ -6,9 +6,11 @@ import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/providers/settings_provider.dart';
+import '../../reader/presentation/reader_settings.dart';
 import '../domain/book_listening.dart';
 import '../domain/listening_settings.dart';
 import '../listening_providers.dart';
+import 'listening_bar.dart';
 import 'own_voice_dialog.dart';
 import 'voice_menu.dart';
 import 'voice_tags.dart';
@@ -19,12 +21,24 @@ const _sample =
     'Then, somewhere behind the wall, a bell began to ring.';
 
 /// Chooses who reads, the device or a service, with which voice and how fast,
-/// and gets it what it needs: the download or a key. Gives back true when the
-/// user asks to start listening, or to go on.
+/// and gets it what it needs: the download or a key. While a book is read, the
+/// voice's bar is at the bottom here too, to hear each change with. Gives back
+/// true when the user asks to start listening.
 class ListeningSheet extends ConsumerStatefulWidget {
-  const ListeningSheet({super.key, required this.listening});
+  const ListeningSheet({
+    super.key,
+    required this.listening,
+    required this.onToggle,
+    required this.onPrevious,
+    required this.onNext,
+  });
 
   final BookListening listening;
+
+  /// The buttons of the bar, which also turn the reader's page.
+  final VoidCallback onToggle;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
 
   @override
   ConsumerState<ListeningSheet> createState() => _ListeningSheetState();
@@ -158,10 +172,33 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
 
   Future<void> _try() => _listening.tryVoice(_sample);
 
-  void _goOn() {
+  void _startBook() {
     unawaited(_listening.endSample());
     Navigator.pop(context, true);
   }
+
+  /// The bar's buttons are about the book, so a sample ends first.
+  VoidCallback _withBook(VoidCallback action) => () {
+    unawaited(_listening.endSample());
+    action();
+  };
+
+  Widget _bar(ThemeData theme) => Padding(
+    padding: EdgeInsets.fromLTRB(
+      12,
+      0,
+      12,
+      8 + MediaQuery.paddingOf(context).bottom,
+    ),
+    child: ListeningBar(
+      listening: _listening,
+      colors: ReaderColors.ofApp(theme),
+      onToggle: _withBook(widget.onToggle),
+      onPrevious: _withBook(widget.onPrevious),
+      onNext: _withBook(widget.onNext),
+      onSettings: () => Navigator.pop(context),
+    ),
+  );
 
   @override
   void dispose() {
@@ -187,49 +224,62 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        // Not a ListView: that finds its place again by counting children, and
-        // jumps to the end when a line above comes or goes.
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Text('Listen', style: theme.textTheme.titleMedium),
-                  const SizedBox(width: 8),
-                  Text('beta', style: quiet),
-                ],
+        child: Column(
+          children: [
+            Expanded(
+              // Not a ListView: that finds its place again by counting children, and
+              // jumps to the end when a line above comes or goes.
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Text('Listen', style: theme.textTheme.titleMedium),
+                        const SizedBox(width: 8),
+                        Text('beta', style: quiet),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    SegmentedButton<OnlineSpeechService?>(
+                      showSelectedIcon: false,
+                      segments: [
+                        const ButtonSegment(
+                          value: null,
+                          label: Text('This device'),
+                        ),
+                        for (final service in OnlineSpeechService.values)
+                          ButtonSegment(
+                            value: service,
+                            label: Text(service.label),
+                          ),
+                      ],
+                      selected: {service},
+                      onSelectionChanged: (chosen) => _use(chosen.single),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      service == null
+                          ? 'A computer voice reads the English translation aloud. It '
+                                'runs on this device: the text isn’t sent anywhere, '
+                                'and it works offline.'
+                          : '${service.label} makes the voice, whichever provider '
+                                'translates. The text being read is sent to it, and '
+                                'you pay for it with your own API key.',
+                      style: quiet,
+                    ),
+                    const SizedBox(height: 16),
+                    if (service == null)
+                      ..._onDevice(settings, theme, quiet)
+                    else
+                      ..._online(service, settings, theme, quiet),
+                  ],
+                ),
               ),
-              const SizedBox(height: 12),
-              SegmentedButton<OnlineSpeechService?>(
-                showSelectedIcon: false,
-                segments: [
-                  const ButtonSegment(value: null, label: Text('This device')),
-                  for (final service in OnlineSpeechService.values)
-                    ButtonSegment(value: service, label: Text(service.label)),
-                ],
-                selected: {service},
-                onSelectionChanged: (chosen) => _use(chosen.single),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                service == null
-                    ? 'A computer voice reads the English translation aloud. It '
-                          'runs on this device: the text isn’t sent anywhere, '
-                          'and it works offline.'
-                    : '${service.label} makes the voice, whichever provider '
-                          'translates. The text being read is sent to it, and '
-                          'you pay for it with your own API key.',
-                style: quiet,
-              ),
-              const SizedBox(height: 16),
-              if (service == null)
-                ..._onDevice(settings, theme, quiet)
-              else
-                ..._online(service, settings, theme, quiet),
-            ],
-          ),
+            ),
+            if (_hasBook) _bar(theme),
+          ],
         ),
       ),
     );
@@ -443,18 +493,21 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     ];
   }
 
+  /// Whether a book is being read, or waits.
+  bool get _hasBook => _listening.isOn && _listening.chapter != null;
+
   /// The buttons to start or try the voice, and what went wrong with it.
   List<Widget> _start(ThemeData theme) {
     final trying = _listening.isTrying;
-    final book = _listening.chapter != null;
+    final book = _hasBook;
     return [
       Row(
         children: [
-          if (trying || !_listening.isGoing) ...[
+          if (!book) ...[
             FilledButton.icon(
               icon: const Icon(Icons.headphones),
-              label: Text(book ? 'Go on listening' : 'Start listening'),
-              onPressed: _goOn,
+              label: const Text('Start listening'),
+              onPressed: _startBook,
             ),
             const SizedBox(width: 12),
           ],

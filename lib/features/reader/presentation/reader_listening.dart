@@ -111,15 +111,16 @@ mixin _Listening on ConsumerState<ReaderView> {
       isScrollControlled: true,
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.75,
-        child: ListeningSheet(listening: _voice),
+        child: ListeningSheet(
+          listening: _voice,
+          onToggle: _toggleVoice,
+          onPrevious: () => _moveVoice(_voice.previous, fromPage: true),
+          onNext: () => _moveVoice(_voice.next, fromPage: true),
+        ),
       ),
     );
     if (start != true || !mounted) return;
-    if (from == null && _voice.status == ListeningStatus.paused) {
-      _toggleVoice();
-    } else {
-      await _listen(from: from);
-    }
+    await _listen(from: from);
   }
 
   BookListening get _voice => _listening ??= BookListening(

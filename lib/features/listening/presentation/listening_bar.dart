@@ -91,8 +91,10 @@ class ListeningBar extends StatelessWidget {
   }
 
   Widget _playButton(BuildContext context) {
-    final preparing = listening.status == ListeningStatus.preparing;
-    final going = listening.isGoing;
+    // While a voice is tried the book waits.
+    final trying = listening.isTrying;
+    final preparing = listening.status == ListeningStatus.preparing && !trying;
+    final going = listening.isGoing && !trying;
     final pace = listening.keepsUp;
     final warning = switch (pace) {
       ListeningPace.tight => const Color(0xFFF5A623),

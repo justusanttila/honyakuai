@@ -217,6 +217,24 @@ class ReaderColors {
         ),
       );
 
+  /// The app's own look, for what is shown over the page and outside it.
+  factory ReaderColors.ofApp(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    final page = scheme.brightness == Brightness.dark ? dark : light;
+    return ReaderColors(
+      background: scheme.surface,
+      bar: scheme.surfaceContainerHighest,
+      text: scheme.onSurface,
+      muted: scheme.onSurfaceVariant,
+      flag: page.flag,
+      selection: page.selection,
+      match: page.match,
+      currentMatch: page.currentMatch,
+      spoken: page.spoken,
+      brightness: scheme.brightness,
+    );
+  }
+
   static const light = ReaderColors(
     background: Color(0xFFFCFBF8),
     bar: Color(0xFFECE9E2),

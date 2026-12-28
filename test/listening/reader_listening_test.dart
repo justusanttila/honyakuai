@@ -500,7 +500,23 @@ void main() {
     await settle(tester);
     await tester.tap(find.byTooltip('Voice and speed'));
     await settle(tester);
-    expect(find.text('Go on listening'), findsNothing);
+    Finder inSheet(String tooltip) => find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.byTooltip(tooltip),
+    );
+    expect(find.text('Start listening'), findsNothing);
+    // The voice's bar is here too, and works without closing the sheet.
+    await tester.tap(inSheet('Pause'));
+    await settle(tester);
+    expect(speech.log.last, 'pause');
+    await tester.tap(inSheet('Next sentence'));
+    await settle(tester);
+    expect(speech.said, ['Opening']);
+    await tester.tap(inSheet('Previous sentence'));
+    await settle(tester);
+    await tester.tap(inSheet('Go on reading aloud'));
+    await settle(tester);
+    expect(speech.said, ['Opening', 'Opening']);
     await tester.tap(find.text('Try the voice'));
     await settle(tester);
     expect(speech.said.last, startsWith('The rain had stopped'));
@@ -523,10 +539,20 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Try the voice'));
     await settle(tester);
-    await tester.tap(find.text('Go on listening'));
+    // Playing the book ends the sample.
+    await tester.tap(inSheet('Go on reading aloud'));
     await settle(tester);
     expect(speech.said.last, 'Opening');
+    expect(find.text('Try the voice'), findsOneWidget);
+    await tester.tap(inSheet('Voice and speed'));
+    await settle(tester);
+    expect(find.byType(BottomSheet), findsNothing);
     expect(find.byTooltip('Pause'), findsOneWidget);
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+    await tester.tap(inSheet('Stop reading aloud'));
+    await settle(tester);
+    expect(find.text('Start listening'), findsOneWidget);
     await unmount(tester);
   });
 
