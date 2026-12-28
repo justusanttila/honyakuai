@@ -1191,8 +1191,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "9739cf70c5eabb09633239987af1f51b433ffaec"
-      resolved-ref: "9739cf70c5eabb09633239987af1f51b433ffaec"
+      ref: "00213e1732e11a9308c1dcbd45f8929061d6bc05"
+      resolved-ref: "00213e1732e11a9308c1dcbd45f8929061d6bc05"
       url: "https://github.com/justusanttila/read_aloud.git"
     source: git
     version: "0.1.0"
