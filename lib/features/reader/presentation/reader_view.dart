@@ -1018,7 +1018,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _clearSelection();
     _scrolled = false;
     if (_scrub == null) _turned = true;
-    if (index != _voiceGoal) _turnedByHand();
+    // Turned a moment early, to where the sentence being read ends, the page
+    // waits for the voice.
+    if (index != _voiceGoal && !(_follows && _voiceIsHere)) _turnedByHand();
     _voiceGoal = null;
     final span = _shown?.$1;
     if (span != null && span.pages != null) _chapter = span.chapter;

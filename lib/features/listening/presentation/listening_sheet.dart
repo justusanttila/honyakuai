@@ -133,44 +133,49 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: ListView(
+        // Not a ListView: that finds its place again by counting children, and
+        // jumps to the end when a line above comes or goes.
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          children: [
-            Row(
-              children: [
-                Text('Listen', style: theme.textTheme.titleMedium),
-                const SizedBox(width: 8),
-                Text('beta', style: quiet),
-              ],
-            ),
-            const SizedBox(height: 12),
-            SegmentedButton<OnlineSpeechService?>(
-              showSelectedIcon: false,
-              segments: [
-                const ButtonSegment(value: null, label: Text('This device')),
-                for (final service in OnlineSpeechService.values)
-                  ButtonSegment(value: service, label: Text(service.label)),
-              ],
-              selected: {service},
-              onSelectionChanged: (chosen) => _use(chosen.single),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              service == null
-                  ? 'A computer voice reads the English translation aloud. It '
-                        'runs on this device: the text isn’t sent anywhere, '
-                        'and it works offline.'
-                  : '${service.label} makes the voice, whichever provider '
-                        'translates. The text being read is sent to it, and '
-                        'you pay for it with your own API key.',
-              style: quiet,
-            ),
-            const SizedBox(height: 16),
-            if (service == null)
-              ..._onDevice(settings, theme, quiet)
-            else
-              ..._online(service, settings, theme, quiet),
-          ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Text('Listen', style: theme.textTheme.titleMedium),
+                  const SizedBox(width: 8),
+                  Text('beta', style: quiet),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SegmentedButton<OnlineSpeechService?>(
+                showSelectedIcon: false,
+                segments: [
+                  const ButtonSegment(value: null, label: Text('This device')),
+                  for (final service in OnlineSpeechService.values)
+                    ButtonSegment(value: service, label: Text(service.label)),
+                ],
+                selected: {service},
+                onSelectionChanged: (chosen) => _use(chosen.single),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                service == null
+                    ? 'A computer voice reads the English translation aloud. It '
+                          'runs on this device: the text isn’t sent anywhere, '
+                          'and it works offline.'
+                    : '${service.label} makes the voice, whichever provider '
+                          'translates. The text being read is sent to it, and '
+                          'you pay for it with your own API key.',
+                style: quiet,
+              ),
+              const SizedBox(height: 16),
+              if (service == null)
+                ..._onDevice(settings, theme, quiet)
+              else
+                ..._online(service, settings, theme, quiet),
+            ],
+          ),
         ),
       ),
     );

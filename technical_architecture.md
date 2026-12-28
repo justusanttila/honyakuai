@@ -911,11 +911,11 @@ their own way and take none of this.
 
 The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
 the words being read (`_MatchMarks.spoken`) and turns to the page the voice is
-on, also in the middle of a sentence. When a page turned by hand
-has lain still for a moment, the voice goes on from its top (`_bringVoice`),
-unless the sentence being read ends there anyway; a selection, a search or a
-finger on the page holds both up. Paused, it stays where it was, "Back to the
-voice" leads there, and going on starts from the page shown (`_toggleVoice`).
+on, also in the middle of a sentence; a selection, a search or a finger on the
+page holds that up. Turning a page by hand pauses the voice (`_turnedByHand`),
+unless the sentence being read ends there anyway. "Back to the voice" then
+leads to where it was, and going on starts from the page shown
+(`_toggleVoice`).
 Pages the voice turns count as read. With the app out of view no frame is
 drawn and no page turns, so the voice itself keeps the reader's place
 (`_keepUnseen`), and the page goes there on coming back (`_listeningShown`). What stands in stacked quotes is said by

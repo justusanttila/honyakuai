@@ -1,22 +1,15 @@
 part of 'reader_view.dart';
 
-/// How long a page turned by hand has to lie still before the voice goes on
-/// from it. Leafing through several, it doesn't start on each.
-const _voiceFollowsAfter = Duration(milliseconds: 600);
-
 /// Reading the book aloud: the words being read are marked, the pages turn
-/// with the voice, and the voice goes along to a page turned to by hand.
+/// with the voice, and turning one by hand pauses it.
 mixin _Listening on ConsumerState<ReaderView> {
   /// The voice, made when it is first asked for.
   BookListening? _listening;
   ListeningStatus _voiceWas = ListeningStatus.off;
 
   /// Whether the pages turn with the voice. Not while the reader has turned
-  /// to another one and the voice hasn't come along.
+  /// to another one.
   bool _follows = false;
-
-  /// Runs from a turn by hand until the voice comes along.
-  Timer? _comingAlong;
 
   /// The item of the page view the voice is turning to.
   int? _voiceGoal;
@@ -69,59 +62,27 @@ mixin _Listening on ConsumerState<ReaderView> {
     await _voice.start(place, page: from == null);
   }
 
-  void _stayWithVoice() {
-    _comingAlong?.cancel();
-    _comingAlong = null;
-    _follows = true;
-  }
+  void _stayWithVoice() => _follows = true;
 
-  /// The reader turned to another page. Once it lies still the voice goes on
-  /// from its top.
+  /// The reader turned to another page, which pauses the voice. Going on
+  /// starts from the top of the page then shown ([_toggleVoice]).
   void _turnedByHand() {
     _follows = false;
-    _comingAlong?.cancel();
-    _comingAlong = _listening?.isOn ?? false
-        ? Timer(_voiceFollowsAfter, _bringVoice)
-        : null;
-  }
-
-  void _bringVoice() {
-    _comingAlong = null;
-    final voice = _listening;
-    if (!mounted || voice == null || !voice.isOn) return;
-    if (_isPageBusy || !_state._onTop) {
-      _comingAlong = Timer(_voiceFollowsAfter, _bringVoice);
-      return;
-    }
-    if (_voiceIsHere) {
-      setState(() => _follows = true);
-      return;
-    }
-    // Paused, it goes there when it is let go on. A page without a
-    // translation it can't read, and a sample of a voice isn't the book.
-    final top = _topOfPage();
-    final readsBook =
-        voice.status == ListeningStatus.preparing || voice.place != null;
-    if (voice.status == ListeningStatus.paused || top == null || !readsBook) {
-      setState(() {});
-      return;
-    }
-    _follows = true;
-    unawaited(voice.start(top, page: true));
+    _listening?.pause();
   }
 
   /// Pauses, or goes on: from the top of the page shown when the reader has
   /// turned to another one meanwhile.
   void _toggleVoice() {
     final voice = _listening!;
-    if (voice.status == ListeningStatus.paused && !_follows && !_voiceIsHere) {
+    if (!voice.isGoing && !_follows && !_voiceIsHere) {
       if (_topOfPage() case final top?) {
         _stayWithVoice();
         unawaited(voice.start(top, page: true));
         return;
       }
     }
-    if (voice.status == ListeningStatus.paused) _stayWithVoice();
+    if (!voice.isGoing) _stayWithVoice();
     voice.toggle();
   }
 
@@ -253,8 +214,6 @@ mixin _Listening on ConsumerState<ReaderView> {
       _state._setChrome(false);
     }
     if (!voice.isOn) {
-      _comingAlong?.cancel();
-      _comingAlong = null;
       _follows = false;
       _hidesBars = false;
       // The sheet says it itself while it is open.
@@ -440,13 +399,9 @@ mixin _Listening on ConsumerState<ReaderView> {
     }
   }
 
-  /// Whether the reader has turned away from the page being read aloud, and
-  /// the voice isn't coming along: it is paused, or can't read this page.
+  /// Whether the reader has turned away from the page being read aloud.
   bool get _awayFromVoice =>
-      !_follows &&
-      _comingAlong == null &&
-      (_listening?.isOn ?? false) &&
-      _listening?.place != null;
+      !_follows && (_listening?.isOn ?? false) && _listening?.place != null;
 
   void _backToVoice() {
     setState(_stayWithVoice);
@@ -498,8 +453,6 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// off mid-word; on Android the player keeps it going.
   void _listeningHidden() {
     if (defaultTargetPlatform == TargetPlatform.iOS) _listening?.pause();
-    // The page turned to last has no time left to lie still.
-    if (_comingAlong != null) _stayWithVoice();
     _keepUnseen();
   }
 
@@ -536,7 +489,6 @@ mixin _Listening on ConsumerState<ReaderView> {
   }
 
   void _endListening() {
-    _comingAlong?.cancel();
     _player.hide();
     _listening?.removeListener(_voiceChanged);
     _listening?.dispose();

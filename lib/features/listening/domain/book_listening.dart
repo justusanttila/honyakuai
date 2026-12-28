@@ -94,10 +94,18 @@ class BookListening extends ChangeNotifier {
   /// everything up to where it will stop is.
   final ahead = ValueNotifier<int?>(0);
 
-  /// How many seconds of speech are made in a second, once some are.
+  /// How many seconds of speech are made in a second, once some are. After a
+  /// change of voice or speed it is as before until the new one is known.
   double? get pace => _madeIn == Duration.zero
-      ? null
+      ? _paceBefore
       : _spoken.inMicroseconds / _madeIn.inMicroseconds;
+  double? _paceBefore;
+
+  void _measureAgain() {
+    _paceBefore = pace;
+    _spoken = _madeIn = Duration.zero;
+  }
+
   Duration _spoken = Duration.zero;
   Duration _madeIn = Duration.zero;
 
@@ -215,7 +223,7 @@ class BookListening extends ChangeNotifier {
     _tries = true;
     _current = null;
     _startsIn = null;
-    _spoken = _madeIn = Duration.zero;
+    _measureAgain();
     return _play((run) => _read(run, sample), sample: true);
   }
 
@@ -538,7 +546,7 @@ class BookListening extends ChangeNotifier {
   void again() {
     final current = _current;
     if (current == null || !isOn) return;
-    _spoken = _madeIn = Duration.zero;
+    _measureAgain();
     if (_status == ListeningStatus.paused) {
       _remakes = true;
       notifyListeners();

@@ -11,6 +11,7 @@ import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/listening/data/phone_player.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
+import 'package:honyakuai/features/listening/presentation/listening_sheet.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,7 +72,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
-  /// Until the voice has come along to the page turned to.
+  /// Until a page turned by hand lies still.
   Future<void> comeAlong(WidgetTester tester) async {
     await settle(tester);
     await settle(tester);
@@ -184,66 +185,55 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets(
-    'the pages follow the voice, and it goes along to one turned to by hand',
-    (tester) async {
-      final db = (await tester.runAsync(readerDatabase))!;
-      addTearDown(db.close);
-      await pump(tester, db);
-      await tester.tap(listen);
+  testWidgets('the pages follow the voice, and turning one by hand pauses it', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await tester.tap(listen);
+    await settle(tester);
+    expect(speech.said, ['Opening']);
+    // The bars are out of the way once the voice speaks.
+    expect(listen, findsNothing);
+
+    // On to the next page and the one after.
+    expect(onPage(1), findsOneWidget);
+    var spoken = 0;
+    Future<void> speakTo(int paragraph) async {
+      while (spoken < paragraph) {
+        speech.speakNext();
+        spoken++;
+      }
       await settle(tester);
-      expect(speech.said, ['Opening']);
-      // The bars are out of the way once the voice speaks.
-      expect(listen, findsNothing);
+    }
 
-      // On to the next page and the one after.
-      expect(onPage(1), findsOneWidget);
-      var spoken = 0;
-      Future<void> speakTo(int paragraph) async {
-        while (spoken < paragraph) {
-          speech.speakNext();
-          spoken++;
-        }
-        await settle(tester);
-      }
+    var turned = 1;
+    while (onPage(turned).evaluate().isNotEmpty) {
+      turned++;
+    }
+    await speakTo(turned);
+    expect(onPage(turned), findsOneWidget);
+    expect(onPage(1), findsNothing);
+    expect(find.text('Back to the voice'), findsNothing);
 
-      var turned = 1;
-      while (onPage(turned).evaluate().isNotEmpty) {
-        turned++;
-      }
-      await speakTo(turned);
-      expect(onPage(turned), findsOneWidget);
-      expect(onPage(1), findsNothing);
-      expect(find.text('Back to the voice'), findsNothing);
+    // Turned back by hand, it is quiet until it is let go on, and then
+    // reads from the top of the page shown.
+    speech.said.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await comeAlong(tester);
+    expect(onPage(1), findsOneWidget);
+    expect(speech.log.last, 'pause');
+    expect(speech.said, isEmpty);
+    expect(find.text('Back to the voice'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await settle(tester);
+    expect(speech.said, ['Opening']);
+    expect(find.text('Back to the voice'), findsNothing);
 
-      // Turned back by hand, the voice comes along to the top of that page.
-      speech.said.clear();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(speech.said, isEmpty);
-      expect(find.text('Back to the voice'), findsNothing);
-      await comeAlong(tester);
-      expect(onPage(1), findsOneWidget);
-      expect(speech.said, ['Opening']);
-      expect(find.text('Back to the voice'), findsNothing);
-
-      // Leafing on, it starts once, on the page where that ends.
-      speech.said.clear();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await comeAlong(tester);
-      expect(speech.said, hasLength(1));
-      expect(onPage(turned), findsNothing);
-      expect(
-        find.textContaining(speech.said.single.substring(0, 24)),
-        findsOneWidget,
-      );
-      await unmount(tester);
-      expect(speech.log.last, 'close');
-    },
-  );
+    await unmount(tester);
+    expect(speech.log.last, 'close');
+  });
 
   testWidgets('a page turned a moment early waits for the voice', (
     tester,
@@ -384,6 +374,40 @@ void main() {
     await settle(tester);
     expect(speech.said.last, 'Opening');
     expect(find.byTooltip('Pause'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a voice chosen far down the list stays where it was tapped', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await tester.tap(listen);
+    await settle(tester);
+    await showBars(tester);
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+    final voice = find.textContaining('Nicole,');
+    await tester.scrollUntilVisible(
+      voice,
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListeningSheet),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    final place = tester.getTopLeft(voice);
+    await tester.tap(voice);
+    // While the new voice gets ready, and once it reads.
+    await tester.pump();
+    expect(tester.getTopLeft(voice), place);
+    await settle(tester);
+    expect(tester.getTopLeft(voice), place);
+    expect(speech.log.last, startsWith('read af_nicole'));
     await unmount(tester);
   });
 
