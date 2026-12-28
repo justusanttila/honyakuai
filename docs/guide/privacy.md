@@ -15,12 +15,12 @@ order: 20
 <p>Searches, imports and checks for new chapters go from your device to the novel's site. To say whether a web novel already has an English version, the app asks MangaUpdates for its original title. Neither is told anything about you.</p>
 
 <h3>Account and Sync</h3>
-<p>If you sync, your anttila.dev account keeps your email address, your devices (their platform and name) and the state of your Anttila Sync subscription. Your books and translations, their pictures and titles included, are encrypted on your device before they are uploaded, and the keys never leave your devices, so neither the server nor the developer can read them. A subscription bought in Google Play is bought with your account's id attached, and the server asks Google Play for its product, when it renews or ends, and whether it is a trial; Google Play never learns your email address or anything in your library.</p>
+<p>If you sync, your anttila.dev account keeps your email address, your devices (their platform and name) and the state of your Anttila Sync subscription. Your books and translations, their pictures and titles included, are encrypted on your device before they are uploaded, and the keys never leave your devices, so neither the server nor the developer can read them. A subscription bought in Google Play or the App Store is bought with your account's id attached, and the server asks the store for its product, when it renews or ends, and whether it is a trial; the store never learns your email address or anything in your library.</p>
 
 <h3>Reports</h3>
 <p><strong>Report AI content</strong> and <strong>Report a problem</strong> send only what you type or paste into the form, with the app version, your platform and, for AI content, the provider and model. Nothing else from your books is sent. Reports are deleted after 90 days.</p>
 
 <h3>No Tracking</h3>
-<p>Honyaku AI shows no ads and has no analytics. The update check, under <strong>Settings → About</strong>, downloads a version list from anttila.dev and sends nothing about you or your books; anttila.dev only counts how many checks each app gets per day, and from how many different addresses, without keeping the addresses. A copy from Google Play asks Google Play instead, and one from another store leaves updates to that store.</p>
+<p>Honyaku AI shows no ads and has no analytics. The update check, under <strong>Settings → About</strong>, downloads a version list from anttila.dev and sends nothing about you or your books; anttila.dev only counts how many checks each app gets per day, and from how many different addresses, without keeping the addresses. A copy from Google Play or the App Store asks that store instead, and one from another store leaves updates to that store.</p>
 
 <p>The full <a href="/privacy">Privacy Policy</a> covers every app and the account.</p>

@@ -86,8 +86,8 @@ class AccountPanel extends StatelessWidget {
 
   final LibrarySync sync;
 
-  /// Where this build came from. Google Play forbids a link to the
-  /// checkout on anttila.dev and sells the plan itself
+  /// Where this build came from. Google Play and the App Store forbid a
+  /// link to the checkout on anttila.dev and sell the plan themselves
   /// ([LibrarySync.storeCheckout]); other builds link to it.
   final Distribution distribution;
 
@@ -302,7 +302,12 @@ class AccountPanel extends StatelessWidget {
       if (sync.storeCheckout case final checkout?) {
         return [
           const SizedBox(height: 12),
-          _StoreOffer(sync: sync, checkout: checkout, ended: ended),
+          _StoreOffer(
+            sync: sync,
+            checkout: checkout,
+            ended: ended,
+            openUrl: openUrl,
+          ),
         ];
       }
       if (!_sellsOnWeb) {
@@ -870,16 +875,22 @@ class _SpaceUsed extends StatelessWidget {
 }
 
 /// The offer to buy Anttila Sync in the store this build came from, at the
-/// store's price, with a way to restore one bought before.
+/// store's price, with a way to restore one bought before. Apple wants the
+/// terms and the privacy policy linked where a subscription is sold.
 class _StoreOffer extends StatelessWidget {
   const _StoreOffer({
     required this.sync,
     required this.checkout,
     required this.ended,
+    required this.openUrl,
   });
+
+  static final _terms = Uri.parse('https://anttila.dev/terms');
+  static final _privacy = Uri.parse('https://anttila.dev/privacy');
 
   final LibrarySync sync;
   final StoreCheckout checkout;
+  final Future<bool> Function(Uri url) openUrl;
 
   /// The account had the plan, and it ended.
   final bool ended;
@@ -898,6 +909,16 @@ class _StoreOffer extends StatelessWidget {
                   '${price == null ? '' : ', $price a year'}, for all your '
                   'devices and anttila.dev apps.',
         actions: [
+          TextButton(
+            key: const Key('account-terms'),
+            onPressed: () => openUrl(_terms),
+            child: const Text('Terms of Use'),
+          ),
+          TextButton(
+            key: const Key('account-privacy'),
+            onPressed: () => openUrl(_privacy),
+            child: const Text('Privacy Policy'),
+          ),
           TextButton(
             key: const Key('account-restore'),
             onPressed: () => _run(context, checkout.restore),
