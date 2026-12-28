@@ -316,42 +316,45 @@ void main() {
     expect(runs().runs, hasLength(1));
   });
 
-  test('chapters translated now start a run, or wait for the one that goes', () async {
-    final now = await queue().translateNow(
-      bookId: bookIdForPath(knight),
-      chapterIndices: [1],
-      again: true,
-    );
-    await _settle();
-    expect(now, (started: true, problem: null));
-    // A run of its own, as Start on the Translate tab: nothing is queued.
-    expect(statuses(), isEmpty);
-    expect(runs().runs.single.path, knight);
-    expect(runs().runs.single.skipTranslated, isFalse);
+  test(
+    'chapters translated now start a run, or wait for the one that goes',
+    () async {
+      final now = await queue().translateNow(
+        bookId: bookIdForPath(knight),
+        chapterIndices: [1],
+        again: true,
+      );
+      await _settle();
+      expect(now, (started: true, problem: null));
+      // A run of its own, as Start on the Translate tab: nothing is queued.
+      expect(statuses(), isEmpty);
+      expect(runs().runs.single.path, knight);
+      expect(runs().runs.single.skipTranslated, isFalse);
 
-    final later = await queue().translateNow(
-      bookId: bookIdForPath(knight),
-      chapterIndices: [2],
-      again: true,
-    );
-    await _settle();
-    expect(later, (started: false, problem: null));
-    expect(statuses(), [QueueItemStatus.waiting]);
-    // Kept across a restart as one to translate again.
-    final saved = QueueItem.decodeList(prefs.getString('translation_queue'));
-    expect(saved.single.again, isTrue);
+      final later = await queue().translateNow(
+        bookId: bookIdForPath(knight),
+        chapterIndices: [2],
+        again: true,
+      );
+      await _settle();
+      expect(later, (started: false, problem: null));
+      expect(statuses(), [QueueItemStatus.waiting]);
+      // Kept across a restart as one to translate again.
+      final saved = QueueItem.decodeList(prefs.getString('translation_queue'));
+      expect(saved.single.again, isTrue);
 
-    runs().runs.single.done.complete(_stats());
-    await _settle();
-    expect(runs().runs, hasLength(2));
-    expect(runs().runs.last.skipTranslated, isFalse);
+      runs().runs.single.done.complete(_stats());
+      await _settle();
+      expect(runs().runs, hasLength(2));
+      expect(runs().runs.last.skipTranslated, isFalse);
 
-    final gone = await queue().translateNow(
-      bookId: 'gone',
-      chapterIndices: [0],
-    );
-    expect(gone.problem, 'The book was deleted.');
-  });
+      final gone = await queue().translateNow(
+        bookId: 'gone',
+        chapterIndices: [0],
+      );
+      expect(gone.problem, 'The book was deleted.');
+    },
+  );
 
   test('a chapter HonyakuAI translates by itself is marked so', () async {
     Future<void> next(int chapter) async {
@@ -415,5 +418,28 @@ void main() {
     expect(statuses(), [QueueItemStatus.waiting, QueueItemStatus.waiting]);
     await _settle();
     expect(runs().runs, isEmpty);
+  });
+
+  test('a run started by hand as a queued book is looked up goes first, and '
+      'the book waits for it', () async {
+    await queue().add(bookId: bookIdForPath(knight));
+    while (!statuses().contains(QueueItemStatus.running)) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(runs().runs, isEmpty);
+    unawaited(
+      runs().startTranslation(
+        epubPath: slime,
+        yamlPath: null,
+        selectedChapterIndices: const [0],
+      ),
+    );
+    await _settle();
+    expect(runs().runs.map((r) => r.path), [slime]);
+    expect(statuses(), [QueueItemStatus.waiting]);
+    runs().runs.single.done.complete(_stats());
+    await _settle();
+    expect(runs().runs.map((r) => r.path), [slime, knight]);
+    expect(statuses(), [QueueItemStatus.running]);
   });
 }

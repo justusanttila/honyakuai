@@ -349,6 +349,9 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       return;
     }
 
+    // Before anything is waited for, so that no second run starts meanwhile.
+    ref.read(isTranslatingProvider.notifier).state = true;
+
     // New run starts: clear any previous summary card metrics.
     ref.read(lastTranslationRunStatsProvider.notifier).state = null;
 
@@ -384,7 +387,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       state = TranslationState.loading(
         message: 'Loading ${parser.displayName}...',
       );
-      ref.read(isTranslatingProvider.notifier).state = true;
 
       // Generate book ID from source path (deterministic hash).
       final bookId = runBookId;

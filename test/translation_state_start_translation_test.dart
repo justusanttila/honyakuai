@@ -70,7 +70,7 @@ void main() {
       await folder.delete(recursive: true);
     });
 
-    await container
+    Future<void> start() => container
         .read(translationStateProvider.notifier)
         .startTranslation(
           epubPath: path,
@@ -78,6 +78,10 @@ void main() {
           selectedChapterIndices: const [0, 1],
           translateMetadata: false,
         );
+    final run = start();
+    // From the first moment on, so that no second run starts beside it.
+    expect(container.read(isTranslatingProvider), isTrue);
+    await run;
 
     final stats = container.read(lastTranslationRunStatsProvider)!;
     expect(stats.failures.map((f) => f.message), isEmpty);
