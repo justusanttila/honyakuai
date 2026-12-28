@@ -65,6 +65,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
+  /// Until the voice has come along to the page turned to.
+  Future<void> comeAlong(WidgetTester tester) async {
+    await settle(tester);
+    await settle(tester);
+  }
+
   Future<void> pump(
     WidgetTester tester,
     AppDatabase db, {
@@ -162,51 +168,139 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the pages follow the voice until one is turned by hand', (
+  testWidgets(
+    'the pages follow the voice, and it goes along to one turned to by hand',
+    (tester) async {
+      final db = (await tester.runAsync(readerDatabase))!;
+      addTearDown(db.close);
+      await pump(tester, db);
+      await tester.tap(listen);
+      await settle(tester);
+      expect(speech.said, ['Opening']);
+      // The bars are out of the way once the voice speaks.
+      expect(listen, findsNothing);
+
+      // On to the next page and the one after.
+      expect(onPage(1), findsOneWidget);
+      var spoken = 0;
+      Future<void> speakTo(int paragraph) async {
+        while (spoken < paragraph) {
+          speech.speakNext();
+          spoken++;
+        }
+        await settle(tester);
+      }
+
+      var turned = 1;
+      while (onPage(turned).evaluate().isNotEmpty) {
+        turned++;
+      }
+      await speakTo(turned);
+      expect(onPage(turned), findsOneWidget);
+      expect(onPage(1), findsNothing);
+      expect(find.text('Back to the voice'), findsNothing);
+
+      // Turned back by hand, the voice comes along to the top of that page.
+      speech.said.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(speech.said, isEmpty);
+      expect(find.text('Back to the voice'), findsNothing);
+      await comeAlong(tester);
+      expect(onPage(1), findsOneWidget);
+      expect(speech.said, ['Opening']);
+      expect(find.text('Back to the voice'), findsNothing);
+
+      // Leafing on, it starts once, on the page where that ends.
+      speech.said.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await comeAlong(tester);
+      expect(speech.said, hasLength(1));
+      expect(onPage(turned), findsNothing);
+      expect(
+        find.textContaining(speech.said.single.substring(0, 24)),
+        findsOneWidget,
+      );
+      await unmount(tester);
+      expect(speech.log.last, 'close');
+    },
+  );
+
+  testWidgets('a page turned a moment early waits for the voice', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(() => readerDatabase(longer: 8)))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await tester.tap(listen);
+    await comeAlong(tester);
+    // To the paragraph that goes over to the next page.
+    var last = 1;
+    while (onPage(last + 1).evaluate().isNotEmpty) {
+      last++;
+    }
+    for (var i = 0; i < last; i++) {
+      speech.speakNext();
+    }
+    await comeAlong(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await comeAlong(tester);
+    expect(onPage(1), findsNothing);
+    expect(onPage(last + 1), findsOneWidget);
+    expect(speech.said, hasLength(last + 1), reason: 'it did not start again');
+    expect(find.text('Back to the voice'), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('paused, it goes on from the top of the page turned to', (
     tester,
   ) async {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
     await pump(tester, db);
     await tester.tap(listen);
-    await settle(tester);
+    await comeAlong(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await comeAlong(tester);
+    // Nothing is read until it is let go on, and there is a way back.
     expect(speech.said, ['Opening']);
-    // The bars are out of the way once the voice speaks.
-    expect(listen, findsNothing);
-
-    // On to the next page and the one after.
-    expect(onPage(1), findsOneWidget);
-    var spoken = 0;
-    Future<void> speakTo(int paragraph) async {
-      while (spoken < paragraph) {
-        speech.speakNext();
-        spoken++;
-      }
-      await settle(tester);
-    }
-
-    var turned = 1;
-    while (onPage(turned).evaluate().isNotEmpty) {
-      turned++;
-    }
-    await speakTo(turned);
-    expect(onPage(turned), findsOneWidget);
-    expect(onPage(1), findsNothing);
-    expect(find.text('Back to the voice'), findsNothing);
-
-    // Turned back by hand, the page stays there.
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await settle(tester);
-    expect(onPage(1), findsOneWidget);
-    await speakTo(turned + 1);
-    expect(onPage(1), findsOneWidget);
-
+    expect(find.text('Back to the voice'), findsOneWidget);
     await tester.tap(find.text('Back to the voice'));
-    await settle(tester);
-    expect(onPage(turned + 1), findsOneWidget);
+    await comeAlong(tester);
+    expect(onPage(1), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(speech.log.last, 'resume');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await comeAlong(tester);
+    expect(onPage(1), findsNothing);
+    await showBars(tester);
+    await tester.tap(find.byTooltip('Go on reading aloud'));
+    await comeAlong(tester);
+    expect(speech.said, hasLength(2));
+    expect(
+      find.textContaining(speech.said.last.substring(0, 24)),
+      findsOneWidget,
+    );
     expect(find.text('Back to the voice'), findsNothing);
+
+    // Turned back to where it was paused, it goes on mid-sentence.
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await comeAlong(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await comeAlong(tester);
+    await tester.tap(find.byTooltip('Go on reading aloud'));
+    await tester.pump();
+    expect(speech.log.last, 'resume');
+    expect(speech.said, hasLength(2));
     await unmount(tester);
-    expect(speech.log.last, 'close');
   });
 
   testWidgets('the bar pauses, goes on and stops', (tester) async {

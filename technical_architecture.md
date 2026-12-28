@@ -880,10 +880,14 @@ the voice is there at once, and a service isn't paid twice.
 
 The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
 the words being read (`_MatchMarks.spoken`) and turns to the page the voice is
-on, also in the middle of a sentence. A page turned by hand ends the
-following until the voice's page is shown again or "Back to the voice" is
-pressed; a selection, a search or a finger on the page only holds it up. Pages
-the voice turns count as read. While it reads, the volume buttons set the
+on, also in the middle of a sentence. When a page turned by hand
+has lain still for a moment, the voice goes on from its top (`_bringVoice`),
+unless the sentence being read ends there anyway; a selection, a search or a
+finger on the page holds both up. Paused, it stays where it was, "Back to the
+voice" leads there, and going on starts from the page shown (`_toggleVoice`).
+Pages the voice turns count as read. What stands in stacked quotes is said by
+two or three voices together (`ListeningSettings.crowd`), and a service is
+paid for each. While it reads, the volume buttons set the
 volume, the space bar pauses, the screen stays on (`wakelock_plus`), and
 Android keeps the app going through `BackgroundWork`; without that, and on
 iOS, it pauses when the app goes out of view. There are no lock screen

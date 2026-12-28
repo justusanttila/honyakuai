@@ -36,12 +36,23 @@ class FakeSpeech implements SpeechOutput {
   }
 
   @override
-  Stream<SpokenSentence> read(String text, ListeningSettings settings) async* {
+  Stream<SpokenSentence> read(
+    String text,
+    ListeningSettings settings, {
+    int from = 0,
+  }) async* {
     final voice = settings.service == null
         ? settings.voice
         : settings.onlineVoice!.voice.id;
     log.add('read $voice ${settings.speed}');
-    final sentences = splitSentences(text);
+    final sentences = [
+      for (final sentence in splitSentences(text.substring(from)))
+        TextSentence(
+          from + sentence.start,
+          from + sentence.end,
+          endsParagraph: sentence.endsParagraph,
+        ),
+    ];
     for (var i = 0; i < sentences.length; i++) {
       var sentence = sentences[i];
       final start = sentence.start;

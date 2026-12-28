@@ -134,13 +134,16 @@ class BookListening extends ChangeNotifier {
 
   /// Reads from [from] on: from the sentence that has it, or with [page],
   /// for the top of a page, from the first one that starts there.
-  Future<void> start(ListeningPlace from, {bool page = false}) => _play(
-    (run) => _sentences(run, from.chapter, (text) {
-      return page
-          ? text.sentenceFrom(from.block, from.offset)
-          : text.sentenceAt(from.block, from.offset);
-    }),
-  );
+  Future<void> start(ListeningPlace from, {bool page = false}) {
+    _current = null;
+    return _play(
+      (run) => _sentences(run, from.chapter, (text) {
+        return page
+            ? text.sentenceFrom(from.block, from.offset)
+            : text.sentenceAt(from.block, from.offset);
+      }),
+    );
+  }
 
   /// Reads [sample] with the voice and speed chosen now, to hear them and to
   /// see whether the device keeps up. Listening to the book ends.
@@ -185,8 +188,8 @@ class BookListening extends ChangeNotifier {
     }
   }
 
-  Stream<SpokenSentence> _read(int run, String text) async* {
-    await for (final sentence in output.read(text, _chosen)) {
+  Stream<SpokenSentence> _read(int run, String text, {int from = 0}) async* {
+    await for (final sentence in output.read(text, _chosen, from: from)) {
       if (run != _run) return;
       // What was still in memory says nothing about the device.
       if (sentence.madeIn > const Duration(milliseconds: 20)) {
@@ -219,12 +222,8 @@ class BookListening extends ChangeNotifier {
       final text = ListeningText.of(chapter);
       final start = first?.call(text) ?? 0;
       first = null;
-      await for (final sentence in _read(run, text.text.substring(start))) {
-        _places[sentence] = _Spoken(
-          text,
-          start + sentence.start,
-          start + sentence.end,
-        );
+      await for (final sentence in _read(run, text.text, from: start)) {
+        _places[sentence] = _Spoken(text, sentence.start, sentence.end);
         yield sentence;
       }
       if (run != _run) return;

@@ -13,8 +13,13 @@ abstract class SpeechOutput {
   /// time when it is on the device.
   Future<void> open(ListeningSettings settings);
 
-  /// The sentences of [text] as they are made, in the voice last opened.
-  Stream<SpokenSentence> read(String text, ListeningSettings settings);
+  /// The sentences of [text] from [from] on as they are made, in the voice
+  /// last opened.
+  Stream<SpokenSentence> read(
+    String text,
+    ListeningSettings settings, {
+    int from = 0,
+  });
 
   /// Plays [sentences] to the end, or until [stop]. [onStart] is called as
   /// the voice gets to each.
@@ -120,14 +125,19 @@ class VoiceOutput implements SpeechOutput {
   );
 
   @override
-  Stream<SpokenSentence> read(String text, ListeningSettings settings) =>
-      _reader!.read(
-        text,
-        voice: settings.service == null
-            ? settings.voice
-            : settings.onlineVoice!.voice.id,
-        speed: settings.speed,
-      );
+  Stream<SpokenSentence> read(
+    String text,
+    ListeningSettings settings, {
+    int from = 0,
+  }) => _reader!.read(
+    text,
+    voice: settings.service == null
+        ? settings.voice
+        : settings.onlineVoice!.voice.id,
+    speed: settings.speed,
+    crowd: settings.crowd,
+    from: from,
+  );
 
   @override
   Future<void> play(

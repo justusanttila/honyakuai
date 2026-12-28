@@ -76,7 +76,14 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
       voice: state.voice,
       speed: state.speed,
       service: state.service,
-      online: {...state.online, service: (model: model, voice: voice)},
+      online: {
+        ...state.online,
+        service: (
+          model: model,
+          voice: voice,
+          crowd: crowdFor(model.voices, voice.id),
+        ),
+      },
     ),
   );
 

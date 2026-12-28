@@ -39,7 +39,10 @@ import '../helpers/queue_backend.dart';
 import '../helpers/texts.dart';
 
 /// A book of two chapters, the first long enough for several pages.
-Future<AppDatabase> readerDatabase({bool picture = false}) async {
+Future<AppDatabase> readerDatabase({
+  bool picture = false,
+  int longer = 0,
+}) async {
   final db = AppDatabase.connect(DatabaseConnection(NativeDatabase.memory()));
   await db.seedBook('book', title: '本');
   final chapters = [
@@ -47,7 +50,8 @@ Future<AppDatabase> readerDatabase({bool picture = false}) async {
       'Opening',
       [
         for (var i = 1; i <= 24; i++)
-          'Paragraph $i of the opening, which goes on for a while to fill the page.',
+          'Paragraph $i of the opening, which goes on for a while'
+              '${' and a while more' * longer} to fill the page.',
       ],
     ),
     ('Second', ['The second chapter begins.']),

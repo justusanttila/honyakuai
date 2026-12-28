@@ -9,12 +9,18 @@ class ListeningBar extends StatelessWidget {
     super.key,
     required this.listening,
     required this.colors,
+    required this.onToggle,
+    required this.onPrevious,
+    required this.onNext,
     required this.onSettings,
     this.onBackToVoice,
   });
 
   final BookListening listening;
   final ReaderColors colors;
+  final VoidCallback onToggle;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
   final VoidCallback onSettings;
 
   /// Goes to the page the voice is on; null while it is the one shown.
@@ -40,7 +46,7 @@ class ListeningBar extends StatelessWidget {
       height: 44,
       child: Row(
         children: [
-          button('Previous sentence', Icons.fast_rewind, listening.previous),
+          button('Previous sentence', Icons.fast_rewind, onPrevious),
           if (preparing)
             SizedBox(
               width: 40,
@@ -58,9 +64,9 @@ class ListeningBar extends StatelessWidget {
             button(
               paused ? 'Go on reading aloud' : 'Pause',
               paused ? Icons.play_arrow : Icons.pause,
-              listening.toggle,
+              onToggle,
             ),
-          button('Next sentence', Icons.fast_forward, listening.next),
+          button('Next sentence', Icons.fast_forward, onNext),
           Expanded(
             child: Center(
               child: onBackToVoice != null

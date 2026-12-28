@@ -687,7 +687,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
 
   @override
   void _openChapter(int index, _Target target, {bool byVoice = false}) {
-    if (!byVoice) _follows = false;
+    if (!byVoice) _turnedByHand();
     setState(() {
       _chapter = index;
       _target = target;
@@ -998,8 +998,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _clearSelection();
     _scrolled = false;
     if (_scrub == null) _turned = true;
-    // Turned by hand, the pages stop following the voice.
-    if (index != _voiceGoal) _follows = false;
+    if (index != _voiceGoal) _turnedByHand();
     _voiceGoal = null;
     final span = _shown?.$1;
     if (span != null && span.pages != null) _chapter = span.chapter;
@@ -1964,7 +1963,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         // Typing in the search bar turns no pages.
         if (_searchFocus.hasFocus) return KeyEventResult.ignored;
         if (key == LogicalKeyboardKey.space && (_listening?.isOn ?? false)) {
-          if (event is KeyDownEvent) _listening!.toggle();
+          if (event is KeyDownEvent) _toggleVoice();
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.arrowRight ||
