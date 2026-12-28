@@ -74,13 +74,13 @@ class GlossaryEditorDialog extends HookConsumerWidget {
           Expanded(
             child: glossaryEntries.when(
               data: (entries) {
-                final q = filterQuery.value.toLowerCase();
+                final q = filterQuery.value.trim().toLowerCase();
                 final filtered = q.isEmpty
                     ? entries
                     : entries.where((e) {
                         return e.term.toLowerCase().contains(q) ||
                             e.preferredEnglish.toLowerCase().contains(q) ||
-                            (e.reading?.contains(q) ?? false) ||
+                            (e.reading?.toLowerCase().contains(q) ?? false) ||
                             (e.notes?.toLowerCase().contains(q) ?? false);
                       }).toList();
 
@@ -259,15 +259,15 @@ class _GlossaryEntryForm extends HookWidget {
           children: [
             TextField(
               controller: termController,
-              decoration: const InputDecoration(labelText: 'Term (as written in the book)'),
+              decoration: const InputDecoration(
+                labelText: 'Term (as written in the book)',
+              ),
               enabled: !isLoading.value,
             ),
             const SizedBox(height: 8),
             TextField(
               controller: preferredEnController,
-              decoration: const InputDecoration(
-                labelText: 'Translation*',
-              ),
+              decoration: const InputDecoration(labelText: 'Translation*'),
               enabled: !isLoading.value,
             ),
             const SizedBox(height: 8),
@@ -283,7 +283,10 @@ class _GlossaryEntryForm extends HookWidget {
               initialValue: gender.value,
               decoration: const InputDecoration(labelText: 'Gender'),
               items: const [
-                DropdownMenuItem(value: null, child: Text('Not a person, or unknown')),
+                DropdownMenuItem(
+                  value: null,
+                  child: Text('Not a person, or unknown'),
+                ),
                 DropdownMenuItem(value: 'female', child: Text('Female')),
                 DropdownMenuItem(value: 'male', child: Text('Male')),
               ],
@@ -316,7 +319,7 @@ class _GlossaryEntryForm extends HookWidget {
               ? null
               : () async {
                   // Validate required fields
-                  if (preferredEnController.text.isEmpty) {
+                  if (preferredEnController.text.trim().isEmpty) {
                     Snacks.of(context).warning('The translation is required');
                     return;
                   }
@@ -324,30 +327,37 @@ class _GlossaryEntryForm extends HookWidget {
                   isLoading.value = true;
                   try {
                     String? orNull(String text) =>
-                        text.trim().isEmpty ? null : text;
+                        text.trim().isEmpty ? null : text.trim();
                     final entry =
                         (existingEntry ??
                                 GlossaryEntry(term: '', preferredEnglish: ''))
                             .copyWith(
-                              term: termController.text,
-                              preferredEnglish: preferredEnController.text,
+                              // A space left at the end would match nothing.
+                              term: termController.text.trim(),
+                              preferredEnglish: preferredEnController.text
+                                  .trim(),
                               reading: () => orNull(readingController.text),
                               gender: () => gender.value,
                               notes: () => orNull(notesController.text),
                               priority:
-                                  int.tryParse(priorityController.text) ?? 0,
+                                  int.tryParse(
+                                    priorityController.text.trim(),
+                                  ) ??
+                                  0,
                             );
 
                     await onSave(entry);
                     if (context.mounted) {
                       Navigator.of(context).pop();
                     }
+                  } on TermTaken catch (e) {
+                    if (context.mounted) Snacks.of(context).warning('$e');
                   } catch (e) {
                     if (context.mounted) {
                       Snacks.of(context).error('Error saving entry: $e');
                     }
                   } finally {
-                    isLoading.value = false;
+                    if (context.mounted) isLoading.value = false;
                   }
                 },
           child: isLoading.value

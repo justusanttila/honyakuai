@@ -13,7 +13,7 @@ order: 4
   <li><strong>Pictures</strong>: the cover and every illustration, each kept where it was in the text. The reader shows them, and so does the exported EPUB.</li>
   <li><strong>Title and author</strong>, shown on the book page. A run translates them with the chapter titles, or do it on the book page under <strong>Details and titles</strong>.</li>
 </ul>
-<p>An EPUB brings the most with it, so choose it when you have the same book in several formats. Text files have no pictures.</p>
+<p>An EPUB brings the most with it, so choose it when you have the same book in several formats. Text files have no pictures. An EPUB locked by the shop it is from (DRM) can't be read, and the app says so.</p>
 <p>Everything is stored in the app, so your file isn't needed again: move or delete it as you like. The app keeps no second copy of it.</p>
 
 <h3>Text Files</h3>

@@ -135,12 +135,10 @@ void main() {
       expect(result, contains('<img src="../image/b.jpg"'));
     });
 
-    test('restores images with rebaseRelative', () {
-      const content = '{{IMG:0}}';
-      final result = EpubParser.restoreImages(content, [
-        'image/cover.jpg',
-      ], rebaseRelative: true);
-      expect(result, contains('src="../image/cover.jpg"'));
+    test('leaves out a picture the book does not have', () {
+      const content = 'a {{IMG:0}} b {{IMG:1}}';
+      final result = EpubParser.restoreImages(content, [null, 'c.jpg']);
+      expect(result, 'a  b <img src="c.jpg" alt="image-1" />');
     });
 
     test('restores {{IMG0}} as if it were {{IMG:0}}', () {
