@@ -13,18 +13,6 @@ abstract class SpeechOutput {
   /// time when it is on the device.
   Future<void> open(ListeningSettings settings);
 
-  /// How words sound that the app has learned; the voices follow it as it
-  /// changes.
-  WordReadings get readings;
-
-  /// The words of [text] the voice last opened can only guess, or none for a
-  /// service, which reads in its own way.
-  Future<List<UnknownWord>> unknownWords(String text);
-
-  /// How a word sounds that the user wrote as [respelling], in the voice's
-  /// symbols; null when nothing in it can be said.
-  Future<String?> soundOf(String respelling);
-
   /// The sentences of [text] from [from] on as they are made, in the voice
   /// last opened.
   Stream<SpokenSentence> read(
@@ -56,7 +44,7 @@ abstract class SpeechOutput {
   Future<void> close();
 }
 
-/// Kokoro's voices, run on the device, or those of a service.
+/// Phonon's voices, run on the device, or those of a service.
 ///
 /// The last ten minutes or so stay in memory, whichever voice read them:
 /// going back is immediate, and a service isn't paid for them twice.
@@ -82,24 +70,6 @@ class VoiceOutput implements SpeechOutput {
     required String apiKey,
   })
   connect;
-
-  @override
-  final readings = WordReadings();
-  Future<Map<EnglishAccent, EnglishPronouncer>>? _loading;
-
-  Future<Map<EnglishAccent, EnglishPronouncer>> get _pronouncers =>
-      _loading ??= EnglishPronouncer.loadAll(readings: readings);
-
-  @override
-  Future<List<UnknownWord>> unknownWords(String text) async => _online != null
-      ? const []
-      : unknownWordsIn(text, (await _pronouncers)[EnglishAccent.american]!);
-
-  @override
-  Future<String?> soundOf(String respelling) async => readingOfRespelling(
-    respelling,
-    (await _pronouncers)[EnglishAccent.american]!,
-  );
 
   final _player = SpeechPlayer();
   final _memory = SpeechMemory();
@@ -150,11 +120,8 @@ class VoiceOutput implements SpeechOutput {
     );
   }
 
-  Future<SpeechEngine> _open() async => SpeechEngine.open(
-    SpeechModel.kokoro,
-    await _store(),
-    pronouncers: await _pronouncers,
-  );
+  Future<SpeechEngine> _open() async =>
+      SpeechEngine.open(deviceSpeechModel, await _store());
 
   @override
   Stream<SpokenSentence> read(

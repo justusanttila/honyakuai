@@ -8,9 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../domain/book_listening.dart';
 import '../domain/listening_settings.dart';
-import '../domain/word_learning.dart';
 import '../listening_providers.dart';
-import 'pronunciations_screen.dart';
 import 'voice_menu.dart';
 
 const _sample =
@@ -22,16 +20,9 @@ const _sample =
 /// and gets it what it needs: the download or a key. Gives back true when the
 /// user asks to start listening, or to go on.
 class ListeningSheet extends ConsumerStatefulWidget {
-  const ListeningSheet({
-    super.key,
-    required this.listening,
-    required this.names,
-  });
+  const ListeningSheet({super.key, required this.listening});
 
   final BookListening listening;
-
-  /// How the names of the book's series are said.
-  final Future<WordLearning?> names;
 
   @override
   ConsumerState<ListeningSheet> createState() => _ListeningSheetState();
@@ -439,8 +430,9 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     if (speeds == null) {
       return [Text('This model reads at its own pace only.', style: quiet)];
     }
-    final min = math.max(minListeningSpeed, speeds.min);
-    final max = math.min(maxListeningSpeed, speeds.max);
+    // In tenths, as the slider goes.
+    final min = (math.max(minListeningSpeed, speeds.min) * 10).ceil() / 10;
+    final max = (math.min(maxListeningSpeed, speeds.max) * 10).floor() / 10;
     final speed = (_speed ?? settings.speed).clamp(min, max);
     return [
       Text(
@@ -463,17 +455,6 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     ];
   }
 
-  Future<void> _openNames() async {
-    final names = await widget.names;
-    if (!mounted || names == null) return;
-    await Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            PronunciationsScreen(listening: _listening, names: names),
-      ),
-    );
-  }
-
   Widget _afterPause(ListeningSettings settings) => SwitchListTile(
     contentPadding: EdgeInsets.zero,
     title: const Text('Go back a little after a pause'),
@@ -482,60 +463,15 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     onChanged: ref.read(listeningSettingsProvider.notifier).goBack,
   );
 
-  /// What happens with names the voice doesn't know.
-  List<Widget> _unknownWords(
-    ListeningSettings settings,
-    ThemeData theme,
-    TextStyle? quiet,
-  ) => [
-    Text(
-      'Ask the AI how unknown words are said',
-      style: theme.textTheme.labelLarge,
-    ),
-    const SizedBox(height: 8),
-    SegmentedButton<bool?>(
-      showSelectedIcon: false,
-      segments: const [
-        ButtonSegment(value: null, label: Text('Ask me')),
-        ButtonSegment(value: true, label: Text('Automatically')),
-        ButtonSegment(value: false, label: Text('Never')),
-      ],
-      selected: {settings.asksAi},
-      onSelectionChanged: (chosen) =>
-          ref.read(listeningSettingsProvider.notifier).askAi(chosen.single),
-    ),
-    const SizedBox(height: 8),
-    Text(switch (settings.asksAi) {
-      null =>
-        'When you start listening to a chapter with names the voice doesn’t '
-            'know, it asks you first.',
-      true =>
-        'Right after a translation is done, and when you listen to a chapter '
-            'that was translated earlier. Only the words and a sentence with '
-            'each are sent, to the model that translates.',
-      false => 'The voice guesses them.',
-    }, style: quiet),
-    FutureBuilder(
-      future: widget.names,
-      builder: (context, names) => names.data == null
-          ? const SizedBox.shrink()
-          : ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.record_voice_over_outlined),
-              title: const Text('Pronunciations'),
-              subtitle: const Text('Hear and correct the names of this series'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _openNames,
-            ),
-    ),
-  ];
-
   List<Widget> _deviceVoices(
     ListeningSettings settings,
     ThemeData theme,
     TextStyle? quiet,
   ) {
     final pace = _listening.pace;
+    final voice = deviceSpeechModel.voices.firstWhere(
+      (voice) => voice.id == settings.voice,
+    );
     return [
       ..._start(theme),
       if (pace != null)
@@ -547,43 +483,25 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
             style: quiet,
           ),
         ),
+      const SizedBox(height: 20),
+      VoiceMenu(
+        key: const Key('listening-voice'),
+        label: 'Voice',
+        hint: 'Search voices',
+        entries: deviceSpeechModel.voices,
+        selected: deviceSpeechModel.voices.indexOf(voice),
+        shown: voice.name,
+        titleOf: (voice) => voice.name,
+        detailOf: (voice) => voice.description,
+        onChosen: (voice) => _change(voice: voice.id),
+      ),
       const SizedBox(height: 16),
       ..._speedSlider(settings, theme, quiet, (
-        min: minListeningSpeed,
-        max: maxListeningSpeed,
+        min: deviceSpeechModel.slowest,
+        max: deviceSpeechModel.fastest,
       )),
       _afterPause(settings),
       const SizedBox(height: 8),
-      ..._unknownWords(settings, theme, quiet),
-      RadioGroup<String>(
-        groupValue: settings.voice,
-        onChanged: (voice) => _change(voice: voice),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (accent, title) in const [
-              (EnglishAccent.american, 'American voices'),
-              (EnglishAccent.british, 'British voices'),
-            ]) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 4),
-                child: Text(title, style: theme.textTheme.labelLarge),
-              ),
-              for (final voice in SpeechModel.kokoro.voices)
-                if (voice.accent == accent)
-                  RadioListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: voice.id,
-                    title: Text(voice.name),
-                    subtitle: voice.description == null
-                        ? null
-                        : Text(voice.description!),
-                  ),
-            ],
-          ],
-        ),
-      ),
-      const SizedBox(height: 16),
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(

@@ -5,20 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/beta.dart';
 import 'package:honyakuai/core/platform/volume_keys.dart';
 import 'package:honyakuai/core/database/app_database.dart';
-import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
-import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/listening/data/phone_player.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
-import 'package:honyakuai/features/listening/presentation/listening_sheet.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/queue_backend.dart';
-import '../helpers/texts.dart';
 import '../reader/reader_view_test.dart' show readerDatabase, showBars;
 import 'fake_speech.dart';
 
@@ -54,7 +49,6 @@ const _models = [
 
 void main() {
   late FakeSpeech speech;
-  late QueueBackend backend;
 
   setUp(() {
     betaForTesting = {'listening'};
@@ -82,7 +76,6 @@ void main() {
     WidgetTester tester,
     AppDatabase db, {
     int missing = 0,
-    QueueBackend? ai,
   }) async {
     tester.view.physicalSize = const Size(400, 640);
     tester.view.devicePixelRatio = 1;
@@ -97,15 +90,6 @@ void main() {
           speechOutputProvider.overrideWithValue(() => speech),
           voiceFilesProvider.overrideWith(() => _Files(missing)),
           onlineModelsProvider.overrideWith((ref, service) async => _models),
-          if (ai != null)
-            aiServiceProvider.overrideWithValue(
-              AIService(
-                apiKey: 'k',
-                provider: AIProvider.openrouter,
-                model: 'm',
-                backend: ai,
-              ),
-            ),
         ],
         child: MaterialApp(home: ReaderView.screen('book')),
       ),
@@ -377,37 +361,34 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a voice chosen far down the list stays where it was tapped', (
+  testWidgets('a voice of the device is found by what it sounds like', (
     tester,
   ) async {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
     await pump(tester, db);
+    tester.view.physicalSize = const Size(400, 1000);
     await tester.tap(listen);
     await settle(tester);
     await showBars(tester);
     await tester.tap(find.byTooltip('Voice and speed'));
     await settle(tester);
-    final voice = find.textContaining('Nicole,');
-    await tester.scrollUntilVisible(
-      voice,
-      150,
-      scrollable: find
-          .descendant(
-            of: find.byType(ListeningSheet),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await tester.pumpAndSettle();
-    final place = tester.getTopLeft(voice);
-    await tester.tap(voice);
-    // While the new voice gets ready, and once it reads.
-    await tester.pump();
-    expect(tester.getTopLeft(voice), place);
+    expect(find.text('Freya, UK female'), findsOneWidget);
+    final voices = find.byKey(const Key('listening-voice'));
+    await tester.tap(voices);
     await settle(tester);
-    expect(tester.getTopLeft(voice), place);
-    expect(speech.log.last, startsWith('read af_nicole'));
+    await tester.enterText(find.byType(TextField), 'wizard');
+    await settle(tester);
+    await tester.tap(find.text('Master Aldric, character'));
+    await settle(tester);
+    expect(speech.log.last, startsWith('read master-aldric'));
+    expect(
+      find.descendant(
+        of: voices,
+        matching: find.text('Master Aldric, character'),
+      ),
+      findsOneWidget,
+    );
     await unmount(tester);
   });
 
@@ -529,19 +510,12 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
-    testWidgets('goes on to another chapter with the screen off, without a '
-        'question nobody sees', (tester) async {
-      speech.strange = ['chapter'];
+    testWidgets('goes on to another chapter with the screen off', (
+      tester,
+    ) async {
       final db = (await tester.runAsync(readerDatabase))!;
       addTearDown(db.close);
-      await tester.runAsync(() async {
-        await db.seedBook(
-          'book',
-          title: '本',
-          projectId: await db.projectsDao.createProject('Saga'),
-        );
-      });
-      await pump(tester, db, ai: QueueBackend([]));
+      await pump(tester, db);
       await tester.tap(listen);
       await settle(tester);
       for (final state in [
@@ -571,7 +545,6 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await settle(tester);
-      expect(find.byType(AlertDialog), findsNothing);
       expect(find.textContaining('The second chapter begins.'), findsOneWidget);
       await unmount(tester);
       expect(sent.last.method, 'hide');
@@ -650,100 +623,6 @@ void main() {
       await settle(tester);
       expect(find.textContaining('The second chapter begins.'), findsOneWidget);
       await tester.pump(const Duration(seconds: 10));
-      await unmount(tester);
-    });
-  });
-
-  group('words the voice doesn’t know', () {
-    late AppDatabase db;
-    late int series;
-
-    Future<void> open(WidgetTester tester, List<String> answers) async {
-      speech.strange = ['opening', 'chapter'];
-      db = (await tester.runAsync(readerDatabase))!;
-      addTearDown(db.close);
-      await tester.runAsync(() async {
-        series = await db.projectsDao.createProject('Saga');
-        await db.seedBook('book', title: '本', projectId: series);
-      });
-      backend = QueueBackend([], texts: answers);
-      await pump(tester, db, ai: backend);
-    }
-
-    Future<Map<String, String>> saved(WidgetTester tester) async => {
-      for (final r in (await tester.runAsync(
-        () => db.wordReadingsDao.ofSeries(series),
-      ))!)
-        r.word: r.symbols,
-    };
-
-    testWidgets('are asked for before the first sentence, and those of the '
-        'next chapter without a question', (tester) async {
-      await open(tester, ['1 | opening | ˈOpən', '1 | chapter | ʧˈæp']);
-      await tester.tap(listen);
-      await settle(tester);
-      expect(find.text('The voice doesn’t know 1 word'), findsOneWidget);
-      expect(speech.said, isEmpty);
-      expect(backend.textRequests, isEmpty);
-
-      await tester.tap(find.text('Ask the AI'));
-      await settle(tester);
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(speech.said, isNotEmpty);
-      await settle(tester);
-      expect(await saved(tester), {'chapter': 'ʧˈæp', 'opening': 'ˈOpən'});
-      expect(speech.readings.has('opening'), isTrue);
-      await unmount(tester);
-    });
-
-    testWidgets('are guessed when the user doesn’t want to ask, and it isn’t '
-        'offered at every start', (tester) async {
-      await open(tester, []);
-      await tester.tap(listen);
-      await settle(tester);
-      await tester.tap(find.text('Not now'));
-      await settle(tester);
-      expect(speech.said, hasLength(1));
-      await showBars(tester);
-      await tester.tap(find.byTooltip('Next sentence'));
-      await settle(tester);
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(speech.said, hasLength(2));
-      expect(backend.textRequests, isEmpty);
-      await unmount(tester);
-    });
-
-    testWidgets('are asked for without a question once the user says always, '
-        'and can be corrected in the list', (tester) async {
-      await open(tester, ['1 | opening | ˈOpən', '1 | chapter | ʧˈæp']);
-      await tester.tap(listen);
-      await settle(tester);
-      await tester.tap(find.text('Always, right after translating'));
-      await tester.pump();
-      await tester.tap(find.text('Ask the AI'));
-      await settle(tester);
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(ReaderView)),
-      );
-      expect(container.read(listeningSettingsProvider).asksAi, isTrue);
-
-      tester.view.physicalSize = const Size(400, 1400);
-      await settle(tester);
-      await showBars(tester);
-      await tester.tap(find.byTooltip('Voice and speed'));
-      await settle(tester);
-      await tester.tap(find.text('Pronunciations'));
-      await settle(tester);
-      await tester.tap(find.text('opening'));
-      await settle(tester);
-      await tester.enterText(find.byType(TextField), 'OH-pning');
-      await tester.tap(find.byTooltip('Hear it'));
-      await settle(tester);
-      expect(speech.said.last, 'opening');
-      await tester.tap(find.text('Save'));
-      await settle(tester);
-      expect(find.text('As you wrote it: OH-pning'), findsOneWidget);
-      expect((await saved(tester))['opening'], 'ˈAOH-pning');
       await unmount(tester);
     });
   });

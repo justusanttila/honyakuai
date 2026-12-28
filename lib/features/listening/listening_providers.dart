@@ -34,10 +34,6 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
   void update({String? voice, double? speed}) =>
       _set(state.copyWith(voice: voice, speed: speed));
 
-  /// Has the AI asked for unknown words without a question, never, or, with
-  /// null, only when the user says so.
-  void askAi(bool? asks) => _set(state.copyWith(asksAi: () => asks));
-
   /// Whether the voice starts the sentence again after a pause.
   void goBack(bool goesBack) => _set(state.copyWith(goesBack: goesBack));
 
@@ -111,20 +107,6 @@ final speechOutputProvider = Provider<SpeechOutput Function()>(
       ),
 );
 
-/// Finds the words of a text that the voice on the device can only guess,
-/// apart from those in the readings it is given.
-final unknownWordFinderProvider =
-    Provider<
-      Future<Future<List<UnknownWord>> Function(String text)> Function(
-        WordReadings readings,
-      )
-    >(
-      (ref) => (readings) async {
-        final pronouncer = await EnglishPronouncer.load(readings: readings);
-        return (text) => unknownWordsIn(text, pronouncer);
-      },
-    );
-
 /// The voices a service has, with their prices.
 final onlineModelsProvider =
     FutureProvider.family<List<OnlineSpeechModel>, OnlineSpeechService>(
@@ -178,16 +160,26 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
   @override
   VoiceFiles build() {
     unawaited(look());
+    unawaited(_deleteOld());
     return const VoiceFiles();
   }
 
   Future<ModelStore> get _store => ref.read(voiceStoreProvider.future);
 
+  /// Frees the space of Kokoro, which earlier builds read with.
+  Future<void> _deleteOld() async {
+    try {
+      await (await _store).delete(SpeechModel.kokoro);
+    } catch (e, st) {
+      AppLogger().e('Deleting the old voices failed', error: e, stackTrace: st);
+    }
+  }
+
   /// Looks at what is on the disk.
   Future<VoiceFiles> look({String? error}) async {
     VoiceFiles found;
     try {
-      final missing = await (await _store).bytesMissing(SpeechModel.kokoro);
+      final missing = await (await _store).bytesMissing(deviceSpeechModel);
       found = VoiceFiles(missing: missing, error: error);
     } catch (e, st) {
       AppLogger().e('Looking for the voices failed', error: e, stackTrace: st);
@@ -205,9 +197,7 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     BackgroundWork.instance.hold(this, 'Downloading the voices');
     String? error;
     try {
-      await for (final progress in (await _store).download(
-        SpeechModel.kokoro,
-      )) {
+      await for (final progress in (await _store).download(deviceSpeechModel)) {
         state = VoiceFiles(missing: missing, progress: progress.fraction);
       }
     } on DownloadCancelled {
@@ -222,12 +212,12 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     await look(error: error);
   }
 
-  Future<void> cancel() async => (await _store).cancel(SpeechModel.kokoro);
+  Future<void> cancel() async => (await _store).cancel(deviceSpeechModel);
 
   Future<void> delete() async {
     String? error;
     try {
-      await (await _store).delete(SpeechModel.kokoro);
+      await (await _store).delete(deviceSpeechModel);
     } catch (e, st) {
       AppLogger().e('Deleting the voices failed', error: e, stackTrace: st);
       error = 'The voices could not be deleted: $e';
