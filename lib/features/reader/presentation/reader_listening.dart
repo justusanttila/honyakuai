@@ -148,7 +148,12 @@ mixin _Listening on ConsumerState<ReaderView> {
         child: ListeningSheet(listening: _voice, names: _namesHere()),
       ),
     );
-    if (start == true && mounted) await _listen(from: from);
+    if (start != true || !mounted) return;
+    if (from == null && _voice.status == ListeningStatus.paused) {
+      _toggleVoice();
+    } else {
+      await _listen(from: from);
+    }
   }
 
   BookListening get _voice => _listening ??= BookListening(

@@ -880,6 +880,9 @@ starts where a piece that was read began (`_heard`), so it finds that audio:
 the voice is there at once, and a service isn't paid twice. Going on after a
 pause uses the same way back: it starts the sentence again, or the one before
 when less than two seconds of it were heard (`ListeningSettings.goesBack`).
+While a voice is tried (`tryVoice`) the book waits, paused at its sentence
+(`_held`). Another voice or speed chosen while paused is only heard once the
+book goes on (`_remakes`).
 
 **Android's player.** While the book is read, `PhonePlayer`
 (listening/data/phone_player.dart) keeps Android's own player up to date:

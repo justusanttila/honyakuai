@@ -345,6 +345,48 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('voices are tried and changed while the book waits', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    tester.view.physicalSize = const Size(400, 1000);
+    await tester.tap(listen);
+    await settle(tester);
+    await showBars(tester);
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+    expect(find.text('Go on listening'), findsNothing);
+    await tester.tap(find.text('Try the voice'));
+    await settle(tester);
+    expect(speech.said.last, startsWith('The rain had stopped'));
+    await tester.tap(find.text('Stop'));
+    await settle(tester);
+
+    final said = speech.said.length;
+    await tester.drag(find.byType(Slider).last, const Offset(60, 0));
+    await settle(tester);
+    expect(find.text('Speed: 1.0'), findsNothing);
+    expect(speech.said, hasLength(said));
+
+    // Closed in the middle of a sample, the book is still where it was.
+    await tester.tap(find.text('Try the voice'));
+    await settle(tester);
+    await tester.tapAt(const Offset(200, 20));
+    await settle(tester);
+    expect(find.byTooltip('Go on reading aloud'), findsOneWidget);
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+    await tester.tap(find.text('Try the voice'));
+    await settle(tester);
+    await tester.tap(find.text('Go on listening'));
+    await settle(tester);
+    expect(speech.said.last, 'Opening');
+    expect(find.byTooltip('Pause'), findsOneWidget);
+    await unmount(tester);
+  });
+
   testWidgets('with touch locked the volume buttons still set the volume '
       'while the voice reads', (tester) async {
     final db = (await tester.runAsync(readerDatabase))!;

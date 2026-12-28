@@ -20,7 +20,7 @@ const _sample =
 
 /// Chooses who reads, the device or a service, with which voice and how fast,
 /// and gets it what it needs: the download or a key. Gives back true when the
-/// user asks to start listening.
+/// user asks to start listening, or to go on.
 class ListeningSheet extends ConsumerStatefulWidget {
   const ListeningSheet({
     super.key,
@@ -40,9 +40,6 @@ class ListeningSheet extends ConsumerStatefulWidget {
 class _ListeningSheetState extends ConsumerState<ListeningSheet> {
   /// The speed while its slider is dragged.
   double? _speed;
-
-  /// Whether a voice is being tried, rather than the book read.
-  bool _trying = false;
 
   BookListening get _listening => widget.listening;
 
@@ -68,22 +65,17 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     _hearChange();
   }
 
-  /// What was chosen is heard right away.
-  void _hearChange() {
-    if (!_listening.isOn) return;
-    if (_trying) {
-      _try();
-    } else {
-      _listening.again();
-    }
-  }
+  /// What was chosen is heard right away, but only if something is being
+  /// read.
+  void _hearChange() =>
+      _listening.isTrying ? unawaited(_try()) : _listening.again();
 
   Future<void> _use(OnlineSpeechService? service) async {
     setState(() => _changesKey = false);
     _key.clear();
-    if (_trying) unawaited(_listening.stop());
+    unawaited(_listening.endSample());
     await ref.read(listeningSettingsProvider.notifier).use(service);
-    if (!mounted || !_listening.isOn || _trying) return;
+    if (!mounted || !_listening.isOn) return;
     // The book is read on in the old voice until the new one is ready.
     final settings = ref.read(listeningSettingsProvider);
     if (settings.service != service) return;
@@ -110,15 +102,18 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     if (ref.read(listeningSettingsProvider).onlineVoice != null) _hearChange();
   }
 
-  Future<void> _try() async {
-    setState(() => _trying = true);
-    await _listening.tryVoice(_sample);
+  Future<void> _try() => _listening.tryVoice(_sample);
+
+  void _goOn() {
+    unawaited(_listening.endSample());
+    Navigator.pop(context, true);
   }
 
   @override
   void dispose() {
-    // The sample ends with the sheet.
-    if (_trying) _listening.stop();
+    // The sample ends with the sheet, once that is gone: the reader below it
+    // hears of it.
+    unawaited(Future.microtask(_listening.endSample));
     _key.dispose();
     super.dispose();
   }
@@ -395,26 +390,28 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
 
   /// The buttons to start or try the voice, and what went wrong with it.
   List<Widget> _start(ThemeData theme) {
-    final trying = _trying && _listening.isOn;
+    final trying = _listening.isTrying;
+    final book = _listening.chapter != null;
     return [
-      if (!_listening.isOn || _trying)
-        Row(
-          children: [
+      Row(
+        children: [
+          if (trying || !_listening.isGoing) ...[
             FilledButton.icon(
               icon: const Icon(Icons.headphones),
-              label: const Text('Start listening'),
-              onPressed: () => Navigator.pop(context, true),
+              label: Text(book ? 'Go on listening' : 'Start listening'),
+              onPressed: _goOn,
             ),
             const SizedBox(width: 12),
-            Flexible(
-              child: OutlinedButton.icon(
-                icon: Icon(trying ? Icons.stop : Icons.volume_up),
-                label: Text(trying ? 'Stop' : 'Try the voice'),
-                onPressed: trying ? _listening.stop : _try,
-              ),
-            ),
           ],
-        ),
+          Flexible(
+            child: OutlinedButton.icon(
+              icon: Icon(trying ? Icons.stop : Icons.volume_up),
+              label: Text(trying ? 'Stop' : 'Try the voice'),
+              onPressed: trying ? _listening.endSample : _try,
+            ),
+          ),
+        ],
+      ),
       if (_listening.failed)
         if (_listening.message case final message?)
           Padding(

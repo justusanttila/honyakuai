@@ -240,6 +240,54 @@ void main() {
       listening.dispose();
     });
 
+    test('paused, another voice is only heard once it goes on', () async {
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      listening.pause();
+      settings = const ListeningSettings(voice: 'bf_emma', goesBack: false);
+      listening.again();
+      await settle();
+      expect(listening.status, ListeningStatus.paused);
+      expect(speech.said, ['One came in.']);
+      listening.resume();
+      await settle();
+      expect(speech.said, ['One came in.', 'One came in.']);
+      expect(speech.log.last, startsWith('read bf_emma'));
+      listening.dispose();
+    });
+
+    test('the book waits where it was while a voice is tried', () async {
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      unawaited(listening.tryVoice('A bell rang.'));
+      await settle();
+      expect(speech.said.last, 'A bell rang.');
+      expect(listening.isTrying, isTrue);
+      expect(listening.words, isNull);
+      // Another one, before the first is over.
+      unawaited(listening.tryVoice('It rang again.'));
+      await settle();
+      speech.speakNext();
+      await settle();
+      expect(listening.isTrying, isFalse);
+      expect(listening.status, ListeningStatus.paused);
+      expect(listening.place, (chapter: 'c1', block: 2, offset: 0));
+      listening.resume();
+      await settle();
+      expect(speech.said.last, 'One came in.');
+
+      unawaited(listening.tryVoice('A bell rang.'));
+      await settle();
+      await listening.stop();
+      expect(listening.isOn, isFalse);
+      // Without a book there is nothing to go back to.
+      unawaited(listening.tryVoice('A bell rang.'));
+      await settle();
+      await listening.endSample();
+      expect(listening.isOn, isFalse);
+      listening.dispose();
+    });
+
     test('stopping while the voices load leaves it off', () async {
       final started = listening.start((chapter: 'c1', block: 0, offset: 0));
       await listening.stop();

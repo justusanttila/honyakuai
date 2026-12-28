@@ -33,13 +33,7 @@ class _PronunciationsScreenState extends ConsumerState<PronunciationsScreen> {
       .wordReadingsDao
       .watchSeries(widget.names.projectId);
 
-  /// Whether a word was played, rather than the book.
-  bool _played = false;
-
-  void _play(String word) {
-    _played = true;
-    unawaited(widget.listening.tryVoice(word));
-  }
+  void _play(String word) => unawaited(widget.listening.tryVoice(word));
 
   Future<void> _edit([WordReadingData? saved]) async {
     await showDialog<void>(
@@ -56,7 +50,8 @@ class _PronunciationsScreenState extends ConsumerState<PronunciationsScreen> {
 
   @override
   void dispose() {
-    if (_played) unawaited(widget.listening.stop());
+    // Once the screen is gone: the reader below it hears of it.
+    unawaited(Future.microtask(widget.listening.endSample));
     super.dispose();
   }
 
