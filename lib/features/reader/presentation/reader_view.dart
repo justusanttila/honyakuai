@@ -334,9 +334,18 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       setState(() => _readerOpened = true);
     });
     _lifecycle = AppLifecycleListener(
-      onHide: () {
-        unawaited(_places.flush(widget.bookId));
-        _listeningHidden();
+      onStateChange: (state) {
+        final hidden =
+            state != AppLifecycleState.resumed &&
+            state != AppLifecycleState.inactive;
+        if (hidden == _hidden) return;
+        _hidden = hidden;
+        if (hidden) {
+          unawaited(_places.flush(widget.bookId));
+          _listeningHidden();
+        } else {
+          _listeningShown();
+        }
       },
     );
   }
@@ -346,6 +355,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// may end it there without another word.
   late final ReadingPlaces _places;
   late final AppLifecycleListener _lifecycle;
+
+  /// Whether the app is out of view, as with the screen off. No page is
+  /// drawn or turned then.
+  bool _hidden = false;
 
   /// Whether [NextChapters] knows of this reader.
   bool _readerOpened = false;

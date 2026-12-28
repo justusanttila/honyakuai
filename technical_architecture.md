@@ -913,7 +913,9 @@ has lain still for a moment, the voice goes on from its top (`_bringVoice`),
 unless the sentence being read ends there anyway; a selection, a search or a
 finger on the page holds both up. Paused, it stays where it was, "Back to the
 voice" leads there, and going on starts from the page shown (`_toggleVoice`).
-Pages the voice turns count as read. What stands in stacked quotes is said by
+Pages the voice turns count as read. With the app out of view no frame is
+drawn and no page turns, so the voice itself keeps the reader's place
+(`_keepUnseen`), and the page goes there on coming back (`_listeningShown`). What stands in stacked quotes is said by
 two or three voices together (`ListeningSettings.crowd`), and a service is
 paid for each. While it reads, the volume buttons set the
 volume, the space bar pauses, the screen stays on (`wakelock_plus`), and

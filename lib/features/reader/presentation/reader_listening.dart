@@ -21,6 +21,9 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// The item of the page view the voice is turning to.
   int? _voiceGoal;
 
+  /// Where the voice has come to while the app is out of view.
+  ListeningPlace? _heardUnseen;
+
   /// Whether the bars go once the voice starts, as they do after the button
   /// in them, but not while its own buttons are being used.
   bool _hidesBars = false;
@@ -257,6 +260,7 @@ mixin _Listening on ConsumerState<ReaderView> {
       }
     }
     _showPlayer();
+    _keepUnseen();
     setState(() {});
   }
 
@@ -394,7 +398,8 @@ mixin _Listening on ConsumerState<ReaderView> {
     final reader = _state;
     final place = _listening?.place;
     final book = reader._book;
-    if (!mounted || place == null || book == null || _isPageBusy) return;
+    if (!mounted || place == null || book == null) return;
+    if (reader._hidden || _isPageBusy) return;
     final controller = reader._controller!;
 
     final chapter = book.indexOfKey(place.chapter);
@@ -488,6 +493,41 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// off mid-word; on Android the player keeps it going.
   void _listeningHidden() {
     if (defaultTargetPlatform == TargetPlatform.iOS) _listening?.pause();
+    // The page turned to last has no time left to lie still.
+    if (_comingAlong != null) _stayWithVoice();
+    _keepUnseen();
+  }
+
+  /// While the app is out of view its pages stand still, so the reader's
+  /// place is kept from the voice: Android may end the app before it is
+  /// opened again.
+  void _keepUnseen() {
+    final voice = _listening;
+    final place = voice?.place;
+    if (!_state._hidden || !_follows || place == null) return;
+    _heardUnseen = place;
+    unawaited(
+      _state._places.reached(widget.bookId, place.chapter, atEnd: false),
+    );
+    ref
+        .read(readerPositionProvider(widget.bookId).notifier)
+        .save(ReaderPosition(place.chapter, place.block, place.offset));
+    if (!voice!.isGoing) unawaited(_state._places.flush(widget.bookId));
+  }
+
+  /// The app is back in view: the page goes to where the voice is, or where
+  /// it stopped meanwhile.
+  void _listeningShown() {
+    final heard = _heardUnseen;
+    _heardUnseen = null;
+    final reader = _state;
+    if (!mounted || heard == null) return;
+    // What the reader was doing there wins.
+    if (reader._searching || reader._picked != null) return;
+    final place = _listening?.place ?? heard;
+    final chapter = reader._book?.indexOfKey(place.chapter) ?? -1;
+    if (chapter < 0) return;
+    _openChapter(chapter, _Anchor(place.block, place.offset), byVoice: true);
   }
 
   void _endListening() {

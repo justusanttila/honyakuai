@@ -512,6 +512,82 @@ void main() {
     });
   });
 
+  group('with the screen off', () {
+    /// The app out of view, where no frame is drawn, or back in it.
+    void show(WidgetTester tester, bool shown) {
+      const states = [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ];
+      for (final state in shown ? states.reversed.skip(1) : states) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      if (shown) {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+    }
+
+    Future<void> hearUntil(WidgetTester tester, String words) async {
+      while (!speech.said.last.startsWith(words)) {
+        speech.speakNext();
+        await tester.idle();
+      }
+    }
+
+    Future<void> start(WidgetTester tester) async {
+      final db = (await tester.runAsync(readerDatabase))!;
+      addTearDown(db.close);
+      await pump(tester, db);
+      await tester.tap(listen);
+      await settle(tester);
+      expect(onPage(1), findsOneWidget);
+    }
+
+    String saved(WidgetTester tester) => ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    ).read(sharedPreferencesProvider).getString('reader_position_book')!;
+
+    testWidgets('the place goes along, and the page is there on coming '
+        'back', (tester) async {
+      await start(tester);
+      final before = saved(tester);
+      show(tester, false);
+      await hearUntil(tester, 'Paragraph 20 of');
+      // Android may end the app before it is seen again.
+      expect(saved(tester), isNot(before));
+      // Paused on the lock screen, nothing moves the page later on.
+      speech.heard = 0.5;
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        PhonePlayer.channel.name,
+        PhonePlayer.channel.codec.encodeMethodCall(const MethodCall('pause')),
+        (_) {},
+      );
+      show(tester, true);
+      await settle(tester);
+      expect(onPage(20), findsOneWidget);
+      expect(find.text('Back to the voice'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('a voice that ended leaves the page where it ended', (
+      tester,
+    ) async {
+      await start(tester);
+      show(tester, false);
+      await hearUntil(tester, 'The second');
+      speech.speakNext();
+      await tester.idle();
+      show(tester, true);
+      await settle(tester);
+      expect(find.textContaining('The second chapter begins.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      await unmount(tester);
+    });
+  });
+
   group('words the voice doesn’t know', () {
     late AppDatabase db;
     late int series;
