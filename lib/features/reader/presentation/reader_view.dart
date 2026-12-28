@@ -14,6 +14,7 @@ import 'package:super_sliver_list/super_sliver_list.dart';
 import '../../../core/platform/volume_keys.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
+import '../../books/presentation/book_cover.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../listening/data/phone_player.dart';
 import '../../listening/domain/book_listening.dart';

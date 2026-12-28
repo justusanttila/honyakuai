@@ -16,6 +16,7 @@ class ListeningSettings {
     this.service,
     this.online = const {},
     this.asksAi,
+    this.goesBack = true,
   });
 
   /// Reads the stored form. What isn't there or isn't known any more is as
@@ -38,6 +39,7 @@ class ListeningSettings {
           .where((service) => service.id == json['service'])
           .firstOrNull,
       asksAi: json['asksAi'] is bool ? json['asksAi'] as bool : null,
+      goesBack: json['goesBack'] != false,
       online: {
         if (saved is Map)
           for (final service in OnlineSpeechService.values)
@@ -85,6 +87,10 @@ class ListeningSettings {
   /// each time, or never. Null asks the user.
   final bool? asksAi;
 
+  /// Whether the voice starts the sentence again after a pause, instead of
+  /// going on in the middle of it.
+  final bool goesBack;
+
   /// The same with some of it changed. The two that can be null are given as
   /// functions.
   ListeningSettings copyWith({
@@ -93,12 +99,14 @@ class ListeningSettings {
     OnlineSpeechService? Function()? service,
     Map<OnlineSpeechService, OnlineVoice>? online,
     bool? Function()? asksAi,
+    bool? goesBack,
   }) => ListeningSettings(
     voice: voice ?? this.voice,
     speed: speed ?? this.speed,
     service: service == null ? this.service : service(),
     online: online ?? this.online,
     asksAi: asksAi == null ? this.asksAi : asksAi(),
+    goesBack: goesBack ?? this.goesBack,
   );
 
   Map<String, Object?> toJson() => {
@@ -106,6 +114,7 @@ class ListeningSettings {
     'speed': speed,
     'service': ?service?.id,
     'asksAi': ?asksAi,
+    if (!goesBack) 'goesBack': false,
     if (online.isNotEmpty)
       'online': {
         for (final MapEntry(:key, value: (:model, :voice, :crowd))

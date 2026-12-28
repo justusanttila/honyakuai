@@ -48,6 +48,11 @@ object ListeningPlayer {
         val book: String,
         val playing: Boolean,
         val nextChapter: Boolean,
+        /** Milliseconds into the chapter and its length, or -1 before they are known. */
+        val at: Long,
+        val length: Long,
+        /** Whether the voice speaks just now, and the bar moves with it. */
+        val moving: Boolean,
     )
 
     var shown: Shown? = null
@@ -73,6 +78,9 @@ object ListeningPlayer {
                             book = call.argument<String>("book").orEmpty(),
                             playing = call.argument<Boolean>("playing") == true,
                             nextChapter = call.argument<Boolean>("nextChapter") == true,
+                            at = call.argument<Number>("at")?.toLong() ?: -1L,
+                            length = call.argument<Number>("length")?.toLong() ?: -1L,
+                            moving = call.argument<Boolean>("moving") == true,
                         )
                         try {
                             show(context)
@@ -84,7 +92,7 @@ object ListeningPlayer {
                         }
                     }
                     "cover" -> {
-                        setCover(call.arguments as? ByteArray)
+                        setCover(context, call.arguments as? ByteArray)
                         result.success(null)
                     }
                     "hide" -> {
@@ -115,18 +123,15 @@ object ListeningPlayer {
     }
 
     /**
-     * The book's cover. Android colours the player after it, and after the
-     * app's icon for a book without one.
+     * The book's cover, or the app's own picture for a book without one.
+     * Android colours the player after it.
      */
-    private fun setCover(bytes: ByteArray?) {
+    private fun setCover(context: Context, bytes: ByteArray?) {
         val asked = ++covers
         cover = null
-        if (bytes == null) {
-            service?.update()
-            return
-        }
         Thread {
-            val bitmap = decode(bytes)
+            val bitmap = bytes?.let(::decode)
+                ?: BitmapFactory.decodeResource(context.resources, R.drawable.listening_cover)
             main.post {
                 // Another book may have come meanwhile.
                 if (asked != covers) return@post
@@ -156,8 +161,8 @@ object ListeningPlayer {
     }
 
     /** Tells Dart that a button was pressed, or that Android wants quiet. */
-    fun press(command: String) {
-        channel?.invokeMethod(command, null)
+    fun press(command: String, argument: Any? = null) {
+        channel?.invokeMethod(command, argument)
     }
 }
 
@@ -178,6 +183,9 @@ class ListeningService : Service() {
     private var inForeground = false
     private var wasPlaying = false
     private var hasFocus = false
+
+    /** What the player and its notification show, without where the voice is. */
+    private var described: List<Any?>? = null
 
     /** Whether the voice goes on by itself once the other audio is over. */
     private var goesOnAfter = false
@@ -259,6 +267,10 @@ class ListeningService : Service() {
                     override fun onStop() = pressed(STOP)
                     override fun onSkipToPrevious() = pressed(PREVIOUS)
                     override fun onSkipToNext() = pressed(NEXT)
+                    override fun onSeekTo(pos: Long) {
+                        goesOnAfter = false
+                        ListeningPlayer.press(SEEK, pos)
+                    }
                     override fun onCustomAction(action: String, extras: Bundle?) =
                         pressed(action)
                 },
@@ -294,15 +306,34 @@ class ListeningService : Service() {
         val shown = ListeningPlayer.shown
         val playing = shown?.playing == true
         val cover = ListeningPlayer.cover
+        session.setPlaybackState(playbackState(shown))
+        // Each sentence moves the bar; the rest changes seldom, and the cover
+        // is large to hand over.
+        val describes = listOf(
+            shown?.title,
+            shown?.book,
+            shown?.length,
+            shown?.nextChapter,
+            playing,
+            cover,
+        )
+        if (!inForeground || describes != described) {
+            described = describes
+            describe(shown, playing, cover)
+        }
+        if (playing != wasPlaying) playingChanged(playing)
+    }
+
+    private fun describe(shown: ListeningPlayer.Shown?, playing: Boolean, cover: Bitmap?) {
         session.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, shown?.title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, shown?.book)
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, shown?.book)
                 .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, shown?.length ?: -1L)
                 .build(),
         )
-        session.setPlaybackState(playbackState(playing, shown?.nextChapter == true))
         val notification = notification(shown, playing, cover)
         if (inForeground) {
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
@@ -319,7 +350,6 @@ class ListeningService : Service() {
             }
             inForeground = true
         }
-        if (playing != wasPlaying) playingChanged(playing)
     }
 
     private fun playingChanged(playing: Boolean) {
@@ -371,7 +401,7 @@ class ListeningService : Service() {
      * From Android 13 on the player's buttons come from here: a sentence
      * back and on beside play, and the chapters outside them.
      */
-    private fun playbackState(playing: Boolean, nextChapter: Boolean): PlaybackState =
+    private fun playbackState(shown: ListeningPlayer.Shown?): PlaybackState =
         PlaybackState.Builder()
             .setActions(
                 PlaybackState.ACTION_PLAY or
@@ -379,12 +409,18 @@ class ListeningService : Service() {
                     PlaybackState.ACTION_PLAY_PAUSE or
                     PlaybackState.ACTION_STOP or
                     PlaybackState.ACTION_SKIP_TO_PREVIOUS or
-                    PlaybackState.ACTION_SKIP_TO_NEXT,
+                    PlaybackState.ACTION_SKIP_TO_NEXT or
+                    (if ((shown?.length ?: -1L) > 0) PlaybackState.ACTION_SEEK_TO else 0L),
             )
             .setState(
-                if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                PlaybackState.PLAYBACK_POSITION_UNKNOWN,
-                1f,
+                if (shown?.playing == true) {
+                    PlaybackState.STATE_PLAYING
+                } else {
+                    PlaybackState.STATE_PAUSED
+                },
+                // -1 stands for a position that isn't known.
+                shown?.at ?: PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                if (shown?.moving == true) 1f else 0f,
             )
             .addCustomAction(
                 PREVIOUS_CHAPTER,
@@ -392,7 +428,7 @@ class ListeningService : Service() {
                 R.drawable.ic_previous_chapter,
             )
             .apply {
-                if (nextChapter) {
+                if (shown?.nextChapter == true) {
                     addCustomAction(NEXT_CHAPTER, "Next chapter", R.drawable.ic_next_chapter)
                 }
             }
@@ -415,6 +451,7 @@ class ListeningService : Service() {
             .setContentTitle(shown?.title)
             .setContentText(shown?.book)
             .setLargeIcon(cover)
+            .setColor(CORAL)
             .setContentIntent(openApp())
             .setDeleteIntent(command(STOP))
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -511,5 +548,9 @@ class ListeningService : Service() {
         const val NEXT = "next"
         const val PREVIOUS_CHAPTER = "previousChapter"
         const val NEXT_CHAPTER = "nextChapter"
+        const val SEEK = "seek"
+
+        /** The brush stroke of the app's icon. */
+        const val CORAL = 0xFFFF5A3C.toInt()
     }
 }

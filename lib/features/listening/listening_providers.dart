@@ -38,6 +38,9 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
   /// null, only when the user says so.
   void askAi(bool? asks) => _set(state.copyWith(asksAi: () => asks));
 
+  /// Whether the voice starts the sentence again after a pause.
+  void goBack(bool goesBack) => _set(state.copyWith(goesBack: goesBack));
+
   /// Has [service] make the voice, or the device when it is null. The first
   /// time a service is used it reads with Kokoro, which is cheap everywhere,
   /// or else with its cheapest voice.

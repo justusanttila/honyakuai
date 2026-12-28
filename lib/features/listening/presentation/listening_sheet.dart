@@ -241,6 +241,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         const SizedBox(height: 16),
         ..._speedSlider(settings, theme, quiet, chosen.model.speeds),
       ],
+      _afterPause(settings),
       const SizedBox(height: 8),
       Row(
         children: [
@@ -471,6 +472,14 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     );
   }
 
+  Widget _afterPause(ListeningSettings settings) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: const Text('Go back a little after a pause'),
+    subtitle: const Text('Starts the sentence again when you go on.'),
+    value: settings.goesBack,
+    onChanged: ref.read(listeningSettingsProvider.notifier).goBack,
+  );
+
   /// What happens with names the voice doesn't know.
   List<Widget> _unknownWords(
     ListeningSettings settings,
@@ -541,6 +550,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         min: minListeningSpeed,
         max: maxListeningSpeed,
       )),
+      _afterPause(settings),
       const SizedBox(height: 8),
       ..._unknownWords(settings, theme, quiet),
       RadioGroup<String>(

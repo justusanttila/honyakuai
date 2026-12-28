@@ -33,7 +33,10 @@ mixin _Listening on ConsumerState<ReaderView> {
   Future<WordLearning?>? _names;
 
   /// Android's player for the voice, and whether it has the book's cover.
-  late final _player = PhonePlayer(onPressed: _playerPressed);
+  late final _player = PhonePlayer(
+    onPressed: _playerPressed,
+    onSeek: _playerDragged,
+  );
   bool _hasCover = false;
 
   /// The chapters whose words were looked at, each once while the reader is
@@ -275,6 +278,8 @@ mixin _Listening on ConsumerState<ReaderView> {
       book: book.title,
       playing: voice.isGoing,
       nextChapter: voice.hasNextChapter,
+      progress: voice.progress,
+      moving: voice.status == ListeningStatus.playing,
     ));
     if (!_hasCover) {
       _hasCover = true;
@@ -287,9 +292,13 @@ mixin _Listening on ConsumerState<ReaderView> {
     try {
       final book = await store.db.booksDao.getBook(widget.bookId);
       final cover = book == null ? null : await store.coverOf(book);
-      if (mounted) _player.setCover(cover?.picture.bytes);
+      final picture =
+          cover?.picture.bytes ??
+          (book == null ? null : await siteCoverOf(book));
+      if (mounted) _player.setCover(picture);
     } catch (e) {
       AppLogger().w('The player has no cover', error: e);
+      if (mounted) _player.setCover(null);
     }
   }
 
@@ -314,6 +323,13 @@ mixin _Listening on ConsumerState<ReaderView> {
         _moveVoice(voice.previousChapter);
       case PhonePlayerButton.nextChapter:
         _moveVoice(voice.nextChapter);
+    }
+  }
+
+  void _playerDragged(Duration at) {
+    final voice = _listening;
+    if (mounted && voice != null && voice.isOn) {
+      _moveVoice(() => voice.seek(at));
     }
   }
 

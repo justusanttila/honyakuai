@@ -877,7 +877,9 @@ paragraph without a translation. Every start has a number (`_run`), and what
 an earlier one still had going ends when it isn't the latest. `VoiceOutput`
 keeps the last ten minutes or so of audio (`SpeechMemory`), and going back
 starts where a piece that was read began (`_heard`), so it finds that audio:
-the voice is there at once, and a service isn't paid twice.
+the voice is there at once, and a service isn't paid twice. Going on after a
+pause uses the same way back: it starts the sentence again, or the one before
+when less than two seconds of it were heard (`ListeningSettings.goesBack`).
 
 **Android's player.** While the book is read, `PhonePlayer`
 (listening/data/phone_player.dart) keeps Android's own player up to date:
@@ -886,7 +888,9 @@ the notification drawer, the lock screen and headphone buttons.
 `mediaPlayback`, which keeps the voice going out of view, pauses it for calls,
 other apps' audio and pulled out headphones, and sends each button to Dart.
 Android draws the player and takes its colours from the book's cover, or from
-the app's icon without one. The app has no Android tests: the service was
+`drawable-nodpi/listening_cover.webp` without one. Its bar is the chapter,
+measured in time worked out from the letters (`BookListening.progress`);
+dragging it goes to the sentence there (`seek`). The app has no Android tests: the service was
 tried with Robolectric when it was made.
 
 **Unknown words.** The voice on the device guesses words its dictionary

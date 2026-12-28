@@ -32,6 +32,9 @@ class FakeSpeech implements SpeechOutput {
   Object? openError;
   Duration madeIn = const Duration(milliseconds: 500);
 
+  /// How long each sentence takes.
+  int seconds = 1;
+
   /// Whether the sentences of a paragraph are read as one.
   bool together = false;
 
@@ -77,7 +80,7 @@ class FakeSpeech implements SpeechOutput {
       final made = SpokenSentence(
         start: start,
         end: sentence.end,
-        audio: SpeechAudio(Float32List(24000), 24000),
+        audio: SpeechAudio(Float32List(24000 * seconds), 24000),
         pauseAfter: Duration.zero,
         madeIn: madeIn,
       );

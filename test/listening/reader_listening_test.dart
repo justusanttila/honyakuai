@@ -411,10 +411,10 @@ void main() {
           .setMockMethodCallHandler(PhonePlayer.channel, null),
     );
 
-    Future<void> press(WidgetTester tester, String button) =>
+    Future<void> press(WidgetTester tester, String button, [Object? place]) =>
         tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           PhonePlayer.channel.name,
-          PhonePlayer.channel.codec.encodeMethodCall(MethodCall(button)),
+          PhonePlayer.channel.codec.encodeMethodCall(MethodCall(button, place)),
           (_) {},
         );
 
@@ -434,7 +434,11 @@ void main() {
         'book': '本',
         'playing': true,
         'nextChapter': true,
+        'at': 0,
+        'length': isPositive,
+        'moving': true,
       });
+      final length = shown()['length']! as int;
       expect(sent.where((call) => call.method == 'cover'), hasLength(1));
 
       await press(tester, 'pause');
@@ -448,6 +452,10 @@ void main() {
       await press(tester, 'next');
       await settle(tester);
       expect(speech.said.last, startsWith('Paragraph 1 of'));
+      await press(tester, 'seek', length ~/ 2);
+      await settle(tester);
+      expect(shown()['at'], closeTo(length / 2, length / 10));
+      expect(shown()['length'], length);
       await press(tester, 'stop');
       await settle(tester);
       expect(sent.last.method, 'hide');

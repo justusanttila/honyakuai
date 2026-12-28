@@ -48,6 +48,12 @@ void main() {
       }
     });
 
+    test('remember whether a pause goes back, which it does at first', () {
+      expect(stored(_online.toJson()).goesBack, isTrue);
+      final settings = _online.copyWith(goesBack: false);
+      expect(stored(settings.toJson()).goesBack, isFalse);
+    });
+
     test('of before there were services still hold', () {
       final old = stored({'voice': 'bf_emma', 'speed': 1.2});
       expect((old.voice, old.speed, old.service), ('bf_emma', 1.2, null));
