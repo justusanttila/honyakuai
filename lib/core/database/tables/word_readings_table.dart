@@ -3,6 +3,9 @@ import 'package:drift/drift.dart';
 /// How a word the voice's dictionary lacks is said, mostly a name: learned
 /// from the AI, or written by the user. One for the whole series, so a name
 /// sounds the same in every book.
+///
+/// Not used since the voices work out names from their spelling (Phonon took
+/// Kokoro's place). It stays, and syncs, so that what was saved isn't lost.
 @DataClassName('WordReadingData')
 class WordReadingEntries extends Table {
   @override

@@ -31,6 +31,10 @@ class GlossaryDao extends DatabaseAccessor<AppDatabase>
         return id;
       });
 
+  Future<GlossaryEntryData?> getEntry(int id) => (select(
+    glossaryEntries,
+  )..where((t) => t.id.equals(id))).getSingleOrNull();
+
   /// Get all glossary entries
   Future<List<GlossaryEntryData>> getAllEntries() =>
       select(glossaryEntries).get();

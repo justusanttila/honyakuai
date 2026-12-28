@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/platform/window_state.dart';
-import 'features/listening/readings_after_run.dart';
 import 'features/translation/presentation/widgets/book_file_drop.dart';
 import 'core/presentation/app_scroll_behavior.dart';
 import 'core/providers/settings_provider.dart';
@@ -193,8 +192,6 @@ class _TranslatorAppState extends ConsumerState<TranslatorApp> {
     // Sync runs while the app does, not only once Settings opened.
     ref.watch(librarySyncProvider.select((_) => null));
     ref.watch(upgradeRecheckProvider.select((_) => null));
-    // Names are asked for after a translation, whichever page is open.
-    ref.watch(readingsAfterRunProvider);
     // Followed novels are checked for new chapters while the app is open.
     ref.watch(followProvider.select((_) => null));
 

@@ -14,16 +14,14 @@ import 'package:super_sliver_list/super_sliver_list.dart';
 import '../../../core/platform/volume_keys.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
+import '../../books/presentation/book_cover.dart';
 import '../../books/presentation/book_navigation.dart';
 import '../../listening/data/phone_player.dart';
 import '../../listening/domain/book_listening.dart';
-import '../../listening/domain/listening_text.dart';
-import '../../listening/domain/word_learning.dart';
 import '../../listening/listening_beta.dart';
 import '../../listening/listening_providers.dart';
 import '../../listening/presentation/listening_bar.dart';
 import '../../listening/presentation/listening_sheet.dart';
-import '../../listening/presentation/unknown_words_dialog.dart';
 import '../../books/data/book_image_store.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/selected_place.dart';
@@ -37,7 +35,6 @@ import '../../translation/presentation/providers/translation_state_provider.dart
 import '../../translation/presentation/widgets/chapter_title_dialog.dart';
 import '../../translation/presentation/widgets/run_status_bar.dart';
 import '../../../core/language/languages.dart';
-import '../../../core/providers/ai_service_provider.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/utils/open_link.dart';
 import '../../../services/app_logger.dart';
@@ -333,9 +330,18 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       setState(() => _readerOpened = true);
     });
     _lifecycle = AppLifecycleListener(
-      onHide: () {
-        unawaited(_places.flush(widget.bookId));
-        _listeningHidden();
+      onStateChange: (state) {
+        final hidden =
+            state != AppLifecycleState.resumed &&
+            state != AppLifecycleState.inactive;
+        if (hidden == _hidden) return;
+        _hidden = hidden;
+        if (hidden) {
+          unawaited(_places.flush(widget.bookId));
+          _listeningHidden();
+        } else {
+          _listeningShown();
+        }
       },
     );
   }
@@ -345,6 +351,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// may end it there without another word.
   late final ReadingPlaces _places;
   late final AppLifecycleListener _lifecycle;
+
+  /// Whether the app is out of view, as with the screen off. No page is
+  /// drawn or turned then.
+  bool _hidden = false;
 
   /// Whether [NextChapters] knows of this reader.
   bool _readerOpened = false;
@@ -971,13 +981,20 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     if (chapter.isMissing) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final chapters = ref.read(nextChaptersProvider.notifier);
-      if (next == null) {
-        unawaited(chapters.load(widget.bookId));
-      } else if (missing != null && !missing.downloading && !missing.awaited) {
-        unawaited(chapters.translate(widget.bookId, missing.chapterIndex));
-      }
+      _getReady(next);
     });
+  }
+
+  /// Gets [next] loaded or translated, null standing for a chapter the book
+  /// doesn't have yet.
+  void _getReady(ReaderChapter? next) {
+    final chapters = ref.read(nextChaptersProvider.notifier);
+    final missing = next?.missing.firstOrNull;
+    if (next == null) {
+      unawaited(chapters.load(widget.bookId));
+    } else if (missing != null && !missing.downloading && !missing.awaited) {
+      unawaited(chapters.translate(widget.bookId, missing.chapterIndex));
+    }
   }
 
   /// The stored book with the page at its end for a chapter being loaded.
@@ -1004,7 +1021,9 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _clearSelection();
     _scrolled = false;
     if (_scrub == null) _turned = true;
-    if (index != _voiceGoal) _turnedByHand();
+    // Turned a moment early, to where the sentence being read ends, the page
+    // waits for the voice.
+    if (index != _voiceGoal && !(_follows && _voiceIsHere)) _turnedByHand();
     _voiceGoal = null;
     final span = _shown?.$1;
     if (span != null && span.pages != null) _chapter = span.chapter;
@@ -1080,7 +1099,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// A chapter with its text for the search to look in, wherever it is.
   Future<ReaderChapter?> _textForSearch(ReaderChapter listed) async {
     if (!mounted) return null;
-    if (_texts[listed.key] case final text?) return text;
+    // Out of view what is held here isn't kept up to date.
+    if (_texts[listed.key] case final text? when !_hidden) return text;
     final reading = ref.listenManual(
       _chapterProvider(listed).future,
       (_, _) {},

@@ -96,6 +96,35 @@ void main() {
       listening.dispose();
     });
 
+    test('waits for a chapter that is on its way', () async {
+      var stored = ReaderBook(title: 'Book', chapters: [first]);
+      var shown = stored;
+      var coming = 3;
+      final asked = <ReaderChapter?>[];
+      final third = chapter(2, [line('Four slept.')]);
+      listening = BookListening(
+        output: speech,
+        book: () => shown,
+        load: (listed) async => listed,
+        settings: () => settings,
+        renew: () async => shown = stored,
+        waitForNext: (next) async {
+          asked.add(next);
+          // It comes in just as nothing is being done any more.
+          if (--coming == 0) {
+            stored = ReaderBook(title: 'Book', chapters: [first, third]);
+          }
+          return coming > 0;
+        },
+      );
+      unawaited(listening.start((chapter: 'c1', block: 3, offset: 0)));
+      await settle();
+      speech.speakNext();
+      await settle();
+      expect(speech.said, ['Three stayed.', 'Four slept.']);
+      expect(asked.take(3), [null, null, null]);
+    });
+
     test('the place moves along the sentence', () async {
       unawaited(listening.start((chapter: 'c1', block: 2, offset: 14)));
       await settle();
@@ -154,6 +183,59 @@ void main() {
       listening.dispose();
     });
 
+    test('after a pause it starts the sentence again, or the one before when '
+        'little of it was heard', () async {
+      speech.seconds = 10;
+      unawaited(listening.start((chapter: 'c1', block: 0, offset: 0)));
+      await settle();
+      speech.speakNext();
+      Future<void> pauseAt(double heard) async {
+        speech.heard = heard;
+        listening
+          ..pause()
+          ..resume();
+        await settle();
+      }
+
+      await pauseAt(0.5);
+      expect(speech.said, ['Opening', 'One came in.', 'One came in.']);
+      // Again at once: it was only just heard, so it goes no further back.
+      await pauseAt(0.1);
+      expect(speech.said.last, 'One came in.');
+      speech.speakNext();
+      await pauseAt(0.1);
+      expect(speech.said.sublist(4), ['Two went out.', 'One came in.']);
+      expect(speech.log, isNot(contains('resume')));
+
+      settings = settings.copyWith(goesBack: false);
+      await pauseAt(0.5);
+      expect(speech.log.last, 'resume');
+      expect(speech.said, hasLength(6));
+      listening.dispose();
+    });
+
+    test('knows how far into the chapter it is, and goes to a place in '
+        'it', () async {
+      settings = const ListeningSettings(speed: 1.5);
+      unawaited(listening.start((chapter: 'c1', block: 0, offset: 0)));
+      expect(listening.progress, isNull);
+      await settle();
+      final (:at, :length) = listening.progress!;
+      expect(at, Duration.zero);
+      final letters =
+          'Opening\nOne came in. Two went out.\nThree stayed.'.length;
+      expect(length.inMilliseconds, closeTo(letters / 15 / 1.5 * 1000, 1));
+      listening.seek(length * 0.6);
+      await settle();
+      expect(speech.said.last, 'Two went out.');
+      expect(listening.progress!.length, length);
+      expect(listening.progress!.at, greaterThan(length * 0.3));
+      listening.seek(length);
+      await settle();
+      expect(speech.said.last, 'Three stayed.');
+      listening.dispose();
+    });
+
     test('goes back to where sentences read together began', () async {
       speech.together = true;
       unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
@@ -184,6 +266,54 @@ void main() {
       expect(speech.said, ['Opening', 'One came in.', 'One came in.']);
       expect(speech.log.last, startsWith('read bf_emma 1.2'));
       expect(listening.pace, 2);
+      listening.dispose();
+    });
+
+    test('paused, another voice is only heard once it goes on', () async {
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      listening.pause();
+      settings = const ListeningSettings(voice: 'bf_emma', goesBack: false);
+      listening.again();
+      await settle();
+      expect(listening.status, ListeningStatus.paused);
+      expect(speech.said, ['One came in.']);
+      listening.resume();
+      await settle();
+      expect(speech.said, ['One came in.', 'One came in.']);
+      expect(speech.log.last, startsWith('read bf_emma'));
+      listening.dispose();
+    });
+
+    test('the book waits where it was while a voice is tried', () async {
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      unawaited(listening.tryVoice('A bell rang.'));
+      await settle();
+      expect(speech.said.last, 'A bell rang.');
+      expect(listening.isTrying, isTrue);
+      expect(listening.words, isNull);
+      // Another one, before the first is over.
+      unawaited(listening.tryVoice('It rang again.'));
+      await settle();
+      speech.speakNext();
+      await settle();
+      expect(listening.isTrying, isFalse);
+      expect(listening.status, ListeningStatus.paused);
+      expect(listening.place, (chapter: 'c1', block: 2, offset: 0));
+      listening.resume();
+      await settle();
+      expect(speech.said.last, 'One came in.');
+
+      unawaited(listening.tryVoice('A bell rang.'));
+      await settle();
+      await listening.stop();
+      expect(listening.isOn, isFalse);
+      // Without a book there is nothing to go back to.
+      unawaited(listening.tryVoice('A bell rang.'));
+      await settle();
+      await listening.endSample();
+      expect(listening.isOn, isFalse);
       listening.dispose();
     });
 

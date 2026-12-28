@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -1441,15 +1440,9 @@ void main() {
   });
 
   test('saves of one search at a time, the newest last', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final docs = await Directory.systemTemp.createTemp('novel_searches');
-    addTearDown(() => docs.delete(recursive: true));
-    const channel = MethodChannel('plugins.flutter.io/path_provider');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          ..setMockMethodCallHandler(channel, (_) async => docs.path);
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final store = FileNovelSearchStore();
+    final library = await Directory.systemTemp.createTemp('novel_searches');
+    addTearDown(() => library.delete(recursive: true));
+    final store = FileNovelSearchStore(() async => library);
     await Future.wait([
       for (var i = 0; i < 20; i++)
         store.save('search-1', {'n': i, 'text': 'x' * (20000 - i * 900)}),

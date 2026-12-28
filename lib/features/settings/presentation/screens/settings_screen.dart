@@ -12,6 +12,7 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import '../../../ai/domain/services/ai_service.dart' show AIProvider;
 import '../../../../core/database/app_database.dart';
 import '../../../../core/providers/database_provider.dart';
+import '../../../library_chat/domain/library_chat_files.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../projects/presentation/project_controller.dart';
 import '../../../translation/domain/session/batch_sizing.dart';

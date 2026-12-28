@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../../core/database/app_database.dart';
+import '../../../library_chat/domain/library_chat_files.dart';
 import 'settings_service.dart';
 
 /// A whole-app backup: one .zip holding the database, the app's own files
@@ -167,6 +168,10 @@ class AppBackup {
           AppDatabase.currentSchemaVersion) {
         throw const BackupException(_madeByNewer);
       }
+
+      // Chats the backup doesn't hold stay, but they are about the library
+      // that is replaced.
+      await closeShelfCards(supportDir);
 
       // The old write-ahead log would be replayed over the restored file.
       for (final name in ['$databaseFileName-wal', '$databaseFileName-shm']) {

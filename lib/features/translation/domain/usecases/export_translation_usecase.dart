@@ -2,8 +2,9 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:epubx/epubx.dart';
-import 'package:path/path.dart' as path;
+import 'package:path/path.dart' as p;
 import '../../../../core/language/languages.dart';
+import '../../../../core/utils/escaped_path.dart';
 import '../../../books/data/book_image_store.dart';
 import '../../../books/domain/book_details_service.dart' show BookDetailsOf;
 import '../services/translation_engine.dart';
@@ -49,7 +50,8 @@ class ExportTranslationUsecase {
   /// [cover] is the book's cover, shown on a page of its own at the start.
   ///
   /// [chapters] limits it to some chapters, by index. [withOriginal] puts
-  /// each paragraph's original under it.
+  /// each paragraph's original under it. [language] is the one it was
+  /// translated into, for the reading app's dictionary and voice.
   Future<File> exportAsEpub({
     required String bookId,
     required String outputPath,
@@ -58,6 +60,7 @@ class ExportTranslationUsecase {
     BookCoverPicture? cover,
     Set<int>? chapters,
     bool withOriginal = false,
+    String language = Languages.english,
   }) async {
     final book = await repository.getBook(bookId);
     if (book == null) {
@@ -97,7 +100,8 @@ class ExportTranslationUsecase {
     content.AllFiles = {};
 
     final pkg = EpubPackage();
-    pkg.Metadata = EpubMetadata();
+    final uuid = EpubZipBuilder.pseudoUuid();
+    pkg.Metadata = EpubMetadata()..Languages = [language];
     pkg.Manifest = EpubManifest()..Items = [];
     pkg.Spine = EpubSpine()
       ..Items = []
@@ -118,6 +122,14 @@ class ExportTranslationUsecase {
         ..MediaType = 'text/css',
     );
 
+    // Where the pictures the book's file came with go. Their stored paths are
+    // addresses, which may hold escapes (`cover%20page.jpg`).
+    final placed = _Unique();
+    final ownImages = {
+      for (final path in images.keys)
+        path: placed.of(BookImageStore.cleanPath(unescapedPath(path))),
+    };
+
     // The cover picture's place in the book.
     String? coverImageHref;
     StoredPicture? addedCover;
@@ -126,11 +138,12 @@ class ExportTranslationUsecase {
       if (web != null) {
         coverImageHref = webImagePath(web);
       } else if (images.containsKey(cover.path)) {
-        coverImageHref = cover.path;
+        coverImageHref = ownImages[cover.path];
       } else {
         addedCover = cover.picture;
-        coverImageHref =
-            'Images/cover${BookImageStore.extensionOf(cover.picture.mediaType)}';
+        coverImageHref = placed.of(
+          'Images/cover${BookImageStore.extensionOf(cover.picture.mediaType)}',
+        );
       }
     }
     if (coverImageHref != null) {
@@ -140,7 +153,7 @@ class ExportTranslationUsecase {
         ..Content = XhtmlBuilder.buildCoverXhtml(
           bookTitle,
           cssHref,
-          coverImageHref,
+          _address(coverImageHref),
         )
         ..ContentMimeType = 'application/xhtml+xml';
       pkg.Manifest!.Items!.add(
@@ -159,16 +172,14 @@ class ExportTranslationUsecase {
     }
 
     // Build navigation items
-    final navItems = exportDataList.map((ch) {
-      final chapterId = _getChapterId(ch);
-      final chapterTitle = ch.translatedTitle.isNotEmpty
-          ? ch.translatedTitle
-          : ch.title;
-      final baseName =
-          '${chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.xhtml';
-      final href = path.posix.join('xhtml', baseName);
-      return NavItem(title: chapterTitle, href: href);
-    }).toList();
+    final names = _Unique();
+    final navItems = [
+      for (final chapter in exportDataList)
+        NavItem(
+          title: chapter.shownTitle,
+          href: 'xhtml/${names.of('${_fileName(chapter)}.xhtml')}',
+        ),
+    ];
 
     // The title page and the contents to read.
     final subtitle = _buildChapterRangeSubtitle(navItems);
@@ -228,15 +239,10 @@ class ExportTranslationUsecase {
     );
 
     // Add chapters
-    for (final exportData in exportDataList) {
-      final chapterId = _getChapterId(exportData);
-      final baseName =
-          '${chapterId.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}.xhtml';
-      final href = path.posix.join('xhtml', baseName);
-
-      final displayTitle = exportData.translatedTitle.isNotEmpty
-          ? exportData.translatedTitle
-          : exportData.title;
+    for (final (i, exportData) in exportDataList.indexed) {
+      final chapterId = 'chapter_${i + 1}';
+      final href = navItems[i].href;
+      final displayTitle = exportData.shownTitle;
 
       // Front matter chapters use negative chapterIndex (set in orchestrator).
       // They should NOT get a <h1> heading injected — they already contain their
@@ -247,16 +253,20 @@ class ExportTranslationUsecase {
       final storedRefs =
           (jsonDecode(exportData.chapter.imageRefs) as List<dynamic>)
               .cast<String>();
-      // Web pictures go into the book under a path of their own.
-      final imageRefs = [
-        for (final ref in storedRefs)
-          webImages[ref] == null ? ref : webImagePath(webImages[ref]!),
-      ];
       final restoredTranslatedBody = EpubParser.restoreImages(
-        _dropWebImages(exportData.translatedBody, imageRefs),
-        imageRefs,
-        rebaseRelative: true,
+        _withoutDeadLinks(exportData.translatedBody),
+        [
+          for (final ref in storedRefs)
+            switch (webImages[ref]) {
+              final web? => '../${_address(webImagePath(web))}',
+              null => _pictureAt(ref, exportData.chapter.sourceHref, ownImages),
+            },
+        ],
       );
+      // A page that is only a picture has no heading over it.
+      final hasHeading =
+          !isFrontMatter &&
+          !HtmlProcessor.isImageOnlyContent(restoredTranslatedBody);
 
       final mergedHtml = HtmlProcessor.mergeTranslatedHtml(
         htmlPrefix: exportData.chapter.htmlPrefix,
@@ -273,7 +283,7 @@ class ExportTranslationUsecase {
         displayTitle,
         '../$cssHref',
         mergedHtml,
-        tocHref: !isFrontMatter ? '../toc.xhtml' : null,
+        tocHref: hasHeading ? '../toc.xhtml' : null,
       );
 
       content.AllFiles![href] = EpubTextContentFile()
@@ -294,8 +304,8 @@ class ExportTranslationUsecase {
     // The pictures kept with the book.
     final sourceImages = <String, EpubByteContentFile>{
       for (final MapEntry(:key, :value) in images.entries)
-        key: EpubByteContentFile()
-          ..FileName = key
+        ownImages[key]!: EpubByteContentFile()
+          ..FileName = ownImages[key]
           ..Content = value
           ..ContentMimeType = XhtmlBuilder.guessMediaType(key),
     };
@@ -312,6 +322,7 @@ class ExportTranslationUsecase {
         ..Content = addedCover.bytes
         ..ContentMimeType = addedCover.mediaType;
     }
+    final imageIds = _Unique();
     for (final entry in sourceImages.entries) {
       content.Images![entry.key] = entry.value;
       content.AllFiles![entry.key] = entry.value;
@@ -320,8 +331,10 @@ class ExportTranslationUsecase {
           entry.value.ContentMimeType ?? XhtmlBuilder.guessMediaType(entry.key);
       pkg.Manifest!.Items!.add(
         EpubManifestItem()
-          ..Id = 'img_${entry.key.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}'
-          ..Href = entry.key
+          ..Id = imageIds.of(
+            'img_${entry.key.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}',
+          )
+          ..Href = _address(entry.key)
           ..MediaType = mediaType
           ..Properties = entry.key == coverImageHref ? 'cover-image' : null,
       );
@@ -329,8 +342,12 @@ class ExportTranslationUsecase {
 
     // Add NCX for compatibility
     const ncxHref = 'toc.ncx';
-    final uuid = EpubZipBuilder.pseudoUuid();
-    final ncxXml = XhtmlBuilder.buildNcx(bookTitle, bookAuthor, navItems, uuid);
+    final ncxXml = XhtmlBuilder.buildNcx(
+      bookTitle,
+      bookAuthor,
+      navItems,
+      'urn:uuid:$uuid',
+    );
     content.AllFiles![ncxHref] = EpubTextContentFile()
       ..FileName = ncxHref
       ..Content = ncxXml
@@ -342,11 +359,22 @@ class ExportTranslationUsecase {
         ..MediaType = 'application/x-dtbncx+xml',
     );
 
+    for (final file in content.AllFiles!.values) {
+      if (file is EpubTextContentFile && file.FileName!.endsWith('.xhtml')) {
+        file.Content = _inLanguage(file.Content!, language);
+      }
+    }
+
     epubBook.Schema = EpubSchema()..Package = pkg;
     epubBook.Content = content;
 
     // Build ZIP
-    final epubBytes = EpubZipBuilder.buildEpubZip(epubBook, content, pkg);
+    final epubBytes = EpubZipBuilder.buildEpubZip(
+      epubBook,
+      content,
+      pkg,
+      uuid: uuid,
+    );
 
     // Write to file
     final file = File(outputPath);
@@ -360,34 +388,68 @@ class ExportTranslationUsecase {
       'Images/web/${picture.sha256.substring(0, 24)}'
       '${BookImageStore.extensionOf(picture.mediaType)}';
 
-  /// Leaves out pictures still on the web (ones that could not be
-  /// downloaded): the book only holds files it carries, and readers don't
-  /// fetch remote ones.
-  static String _dropWebImages(String body, List<String> imageRefs) {
-    var result = body;
-    for (var i = 0; i < imageRefs.length; i++) {
-      final ref = imageRefs[i].toLowerCase();
-      if (ref.startsWith('http://') || ref.startsWith('https://')) {
-        result = result.replaceAll('{{IMG:$i}}', '');
-      }
+  /// The address of the file at [path] of the book, with what an address
+  /// can't hold as it is (spaces, Japanese) escaped.
+  static String _address(String path) =>
+      path.split('/').map(Uri.encodeComponent).join('/');
+
+  /// The address, from a chapter's page, of the picture that the chapter in
+  /// the book's file at [sourceHref] calls [ref]. Null for one the book
+  /// doesn't have, such as one still on the web: readers don't fetch those.
+  static String? _pictureAt(
+    String ref,
+    String sourceHref,
+    Map<String, String> ownImages,
+  ) {
+    if (RegExp(r'^(?:https?:)?//', caseSensitive: false).hasMatch(ref)) {
+      return null;
     }
-    return result;
+    if (ref.toLowerCase().startsWith('data:')) return ref;
+    final path = BookImageStore.matchPath(
+      ownImages.values,
+      p.posix.normalize(
+        p.posix.join(
+          p.posix.dirname(unescapedPath(sourceHref)),
+          unescapedPath(ref.split('#').first),
+        ),
+      ),
+      (path) => path,
+    );
+    return path == null ? null : '../${_address(path)}';
   }
 
-  /// Helper method to get chapter ID from original filename or fallback to chapter index
-  String _getChapterId(_ExportChapter exportData) {
-    if (exportData.chapter.originalFilename != null &&
-        exportData.chapter.originalFilename!.isNotEmpty) {
-      // Use the original filename without extension as the chapter ID
-      final filename = path.basenameWithoutExtension(
-        exportData.chapter.originalFilename!,
-      );
-      // Sanitize the filename to make it safe for use as an ID
-      return filename.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
-    } else {
-      // Fallback to chapter index
-      return 'chapter_${exportData.chapter.chapterIndex}';
-    }
+  /// [html] without its links to the original book's other pages, which have
+  /// other names here. Their words stay.
+  static String _withoutDeadLinks(String html) => html.replaceAllMapped(
+    RegExp(r'<a href="(?!https?:|mailto:)[^"]*">(.*?)</a>', dotAll: true),
+    (m) => m.group(1)!,
+  );
+
+  /// [page] with [language] as its language, whatever it said before.
+  static String _inLanguage(String page, String language) => page
+      .replaceFirstMapped(RegExp(r'<html\b[^>]*>', caseSensitive: false), (m) {
+        final tag = m
+            .group(0)!
+            .replaceAll(
+              RegExp(
+                r'''\s(?:xml:)?lang\s*=\s*(?:"[^"]*"|'[^']*')''',
+                caseSensitive: false,
+              ),
+              '',
+            );
+        return '${tag.substring(0, tag.length - 1).trimRight()} '
+            'lang="$language" xml:lang="$language">';
+      });
+
+  /// The name of a chapter's page: its name in the book's own file, or its
+  /// number when that has no Latin letters or digits to go by.
+  static String _fileName(_ExportChapter chapter) {
+    final name = p
+        .basenameWithoutExtension(chapter.chapter.originalFilename ?? '')
+        .replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_');
+    return name.replaceAll('_', '').isEmpty
+        ? 'chapter_${chapter.chapter.chapterIndex}'.replaceAll('-', '_')
+        : name;
   }
 
   String _buildChapterRangeSubtitle(List<NavItem> navItems) {
@@ -398,9 +460,12 @@ class ExportTranslationUsecase {
         .whereType<int>()
         .toList();
 
-    if (extracted.length == navItems.length) {
-      final sorted = [...extracted]..sort();
-      return 'chapters ${sorted.first} to ${sorted.last}';
+    // Numbers that don't go up are something else, such as a year.
+    if (extracted.length == navItems.length &&
+        extracted.indexed.every(
+          (n) => n.$1 == 0 || extracted[n.$1 - 1] < n.$2,
+        )) {
+      return 'chapters ${extracted.first} to ${extracted.last}';
     }
 
     return 'chapters 1 to ${navItems.length}';
@@ -434,9 +499,7 @@ class ExportTranslationUsecase {
       markdown ? '# ${book.shownTitle}' : book.shownTitle,
       if (author.isNotEmpty) markdown ? '*$author*' : 'by $author',
       for (final chapter in translated) ...[
-        markdown
-            ? '## ${chapter.text.shownTitle}'
-            : '=== ${chapter.text.shownTitle} ===',
+        markdown ? '## ${chapter.shownTitle}' : '=== ${chapter.shownTitle} ===',
         markdown
             ? chapter.text.renderMarkdown()
             : _plain(chapter.text.renderMarkdown()),
@@ -470,9 +533,25 @@ class _ExportChapter {
   final ChapterText text;
   final String? originalLanguage;
 
-  String get title => chapter.title;
-  String get translatedTitle => chapter.translatedTitle;
+  /// The chapter's title, or its number for one without.
+  String get shownTitle =>
+      text.shownTitle.isEmpty ? 'Chapter ${text.number}' : text.shownTitle;
   late final String translatedBody = text.renderTranslation(
     originalLanguage: originalLanguage,
   );
+}
+
+/// Gives out names that are there once, whatever their case: some devices
+/// unpack `A.xhtml` over `a.xhtml`.
+class _Unique {
+  final _taken = <String>{};
+
+  /// [name], or with a number before its extension when it is taken.
+  String of(String name) {
+    var free = name;
+    for (var n = 2; !_taken.add(free.toLowerCase()); n++) {
+      free = '${p.posix.withoutExtension(name)}_$n${p.posix.extension(name)}';
+    }
+    return free;
+  }
 }

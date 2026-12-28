@@ -1141,6 +1141,49 @@ void main() {
         expect(await db.translationsOf('book', 0), ['One.', '二です。']);
       });
 
+      test('is reported as approved, not as waiting', () async {
+        final backend = QueueBackend([two(), say('Done.')]);
+        final chat = chatWith(backend, []);
+        await chat.send('Make it Spanish.');
+        // One applies while the other waits, the last as the model goes on.
+        await chat.approve('c1');
+        await chat.approve('c2');
+        expect(backend.requests, hasLength(2));
+        expect(
+          results(backend).values,
+          everyElement(contains('The user has approved this change')),
+        );
+      });
+
+      test('that auto-approve let through is reported as not shown', () async {
+        final backend = QueueBackend([two(), say('Done.')]);
+        final chat = chatWith(backend, [])..setAutoApprove(true);
+        await chat.send('Make it Spanish.');
+        expect(
+          results(backend).values,
+          everyElement(
+            allOf(contains('auto-approve on'), isNot(contains('has approved'))),
+          ),
+        );
+      });
+
+      test('that could not be applied is not reported as approved', () async {
+        final backend = QueueBackend([two(), say('Hm.')]);
+        final chat = chatWith(backend, []);
+        await chat.send('Make it Spanish.');
+        await repo.replaceParagraphs(
+          bookId: 'book',
+          chapterIndex: 0,
+          from: 1,
+          to: 1,
+          lines: ['Ein.'],
+          glossary: glossary,
+        );
+        await chat.approveAll();
+        expect(results(backend)['c1'], isNot(contains('has approved')));
+        expect(results(backend)['c2'], contains('has approved'));
+      });
+
       test('counts when the message is sent right after the tap', () async {
         final backend = QueueBackend([two(), say('Ok.')]);
         final chat = chatWith(backend, []);

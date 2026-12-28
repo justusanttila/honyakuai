@@ -91,6 +91,9 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
   final _loadedAfter = <(String, int)>{};
   final _loading = <String>{};
 
+  /// The books with a chapter about to be translated, before that shows.
+  final _starting = <String>{};
+
   AppDatabase get _db => _ref.read(databaseProvider);
 
   /// The reader opened on [bookId]: what failed before may be tried again.
@@ -114,6 +117,7 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
   /// unless that is under way.
   Future<void> translate(String bookId, int chapterIndex) async {
     if (!_translated.add((bookId, chapterIndex))) return;
+    _starting.add(bookId);
     try {
       if (_isUnderWay(bookId, chapterIndex)) return;
       await _afterSync();
@@ -144,6 +148,8 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
         error: e,
         stackTrace: st,
       );
+    } finally {
+      _starting.remove(bookId);
     }
   }
 
@@ -157,10 +163,19 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
     ),
   );
 
-  bool _isUnderWay(String bookId, int chapterIndex) {
+  /// Whether a chapter of [bookId] is on its way: being loaded from its site,
+  /// or translated or queued for that. Without [chapterIndex] any chapter
+  /// counts.
+  bool isComing(String bookId, int? chapterIndex) =>
+      _loading.contains(bookId) ||
+      _starting.contains(bookId) ||
+      _isUnderWay(bookId, chapterIndex);
+
+  bool _isUnderWay(String bookId, int? chapterIndex) {
     final run = _ref.read(activeRunProvider);
     if (run?.bookId == bookId &&
-        (run!.pendingChapters?.contains(chapterIndex) ?? false)) {
+        (chapterIndex == null ||
+            (run!.pendingChapters?.contains(chapterIndex) ?? false))) {
       return true;
     }
     return _ref
@@ -170,7 +185,8 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
           (item) =>
               item.bookId == bookId &&
               !item.isFinished &&
-              (item.chapterIndices?.contains(chapterIndex) ?? true),
+              (chapterIndex == null ||
+                  (item.chapterIndices?.contains(chapterIndex) ?? true)),
         );
   }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:encrypted_sync/cloud/cloud_services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/navigation/top_page.dart';
@@ -9,6 +10,7 @@ import '../../core/providers/database_provider.dart';
 import '../../services/app_logger.dart';
 import '../books/presentation/book_details_jobs.dart';
 import '../books/presentation/book_titles_jobs.dart';
+import '../translation/presentation/providers/novel_search.dart';
 import '../translation/presentation/providers/translation_queue_provider.dart';
 import '../translation/presentation/providers/translation_state_provider.dart';
 import '../translation/presentation/providers/web_novel_imports.dart';
@@ -20,26 +22,26 @@ import 'domain/library_sync.dart';
 /// Opens the library of whoever is signed in, as the app starts: their
 /// account's, or the signed-out one. Without a cloud that is always the
 /// signed-out one.
-Future<AccountStorage> startAccountStorage(SharedPreferences preferences) =>
-    AccountStorage.start(
-      preferences: preferences,
-      signedIn: () async {
-        if (!CloudConfig.isConfigured) return null;
-        try {
-          final account = (await openCloud()).account;
-          return account == null
-              ? null
-              : (id: account.id, email: account.email);
-        } on Object catch (error, stackTrace) {
-          AppLogger().e(
-            'Could not read who is signed in',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          return null;
-        }
-      },
-    );
+Future<AccountStorage> startAccountStorage(
+  SharedPreferences preferences,
+) async => AccountStorage.start(
+  preferences: preferences,
+  documents: await getApplicationDocumentsDirectory(),
+  signedIn: () async {
+    if (!CloudConfig.isConfigured) return null;
+    try {
+      final account = (await openCloud()).account;
+      return account == null ? null : (id: account.id, email: account.email);
+    } on Object catch (error, stackTrace) {
+      AppLogger().e(
+        'Could not read who is signed in',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  },
+);
 
 /// Follows the signed-in account: its library opens as it signs in, the
 /// signed-out one as it signs out, and an account deleted on another device
@@ -112,8 +114,9 @@ Future<void> stopLibraryWork(ProviderContainer container) async {
 
 /// Stops what is still writing to the library, as Stop would, and waits
 /// until it has saved: the translation run keeps the batches it finished,
-/// a web novel import the chapters it fetched, and Details and titles
-/// what was answered. Signing out and
+/// a web novel import the chapters it fetched, Details and titles what was
+/// answered, and the library chat what was said before the reply it waits
+/// for. Signing out and
 /// switching accounts do this before the library closes, so nothing is
 /// lost or written into another account's library.
 Future<void> stopRunningWork(ProviderContainer container) async {
@@ -130,6 +133,9 @@ Future<void> stopRunningWork(ProviderContainer container) async {
   await imports;
   await details;
   await titles;
+  if (container.read(novelSearchProvider.exists)) {
+    await container.read(novelSearchProvider).stopAndSave();
+  }
 }
 
 /// Signs out once running work has stopped and saved, and a last sync

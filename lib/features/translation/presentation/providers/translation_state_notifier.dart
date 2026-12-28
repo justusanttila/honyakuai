@@ -357,7 +357,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     var totalWrittenTokens = 0;
     final failures = <BatchFailure>[];
     final unfinished = <BatchFailure>[];
-    final translated = <int>{};
     String? haltReason;
     final runBookId = _generateBookId(epubPath);
     String? runTitle;
@@ -628,7 +627,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
             // Increment completed batches.
             session.completedBatches++;
-            if (!batch.isBookDetails) translated.addAll(batch.chapterIndices);
           } else {
             // Show its chapters as failed. What they had of a translation
             // from before stays.
@@ -691,7 +689,6 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           epubPath: epubPath,
           bookId: runBookId,
           bookTitle: runTitle,
-          translatedChapters: Set.unmodifiable(translated),
         );
         state = TranslationState.completed(
           totalBatches: metrics.totalBatches,

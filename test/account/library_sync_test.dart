@@ -877,6 +877,15 @@ void main() {
     expect(find.textContaining('9 €'), findsNothing);
     expect(find.byKey(const Key('account-paid')), findsNothing);
 
+    // The stores want both beside the offer.
+    await tester.tap(find.byKey(const Key('account-terms')));
+    await tester.tap(find.byKey(const Key('account-privacy')));
+    expect(opened.map((u) => '$u'), [
+      'https://anttila.dev/terms',
+      'https://anttila.dev/privacy',
+    ]);
+    opened.clear();
+
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const Key('account-subscribe')));
       await Future<void>.delayed(const Duration(milliseconds: 50));

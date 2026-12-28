@@ -5,17 +5,23 @@ class HtmlProcessor {
   /// Strip XML prolog and DOCTYPE declarations from HTML
   static String stripProlog(String html) {
     var cleaned = html;
-    cleaned =
-        cleaned.replaceAll(RegExp(r'<\?xml[^>]*\?>', caseSensitive: false), '');
     cleaned = cleaned.replaceAll(
-        RegExp(r'<!DOCTYPE[^>]*>', caseSensitive: false), '');
+      RegExp(r'<\?xml[^>]*\?>', caseSensitive: false),
+      '',
+    );
+    cleaned = cleaned.replaceAll(
+      RegExp(r'<!DOCTYPE[^>]*>', caseSensitive: false),
+      '',
+    );
     return cleaned.trimLeft();
   }
 
   /// Ensure a newline follows closing </p> when it is immediately followed by non-whitespace
   static String ensureParagraphLineBreaks(String html) {
     return html.replaceAll(
-        RegExp(r'</p>(?!\s)', caseSensitive: false), '</p>\n');
+      RegExp(r'</p>(?!\s)', caseSensitive: false),
+      '</p>\n',
+    );
   }
 
   /// Escape HTML special characters
@@ -28,15 +34,20 @@ class HtmlProcessor {
 
   /// Extract body content from HTML, or return full HTML if no body tags found
   static String extractBody(String html) {
-    final bodyRegex =
-        RegExp(r'<body[^>]*>([\s\S]*?)</body>', caseSensitive: false);
+    final bodyRegex = RegExp(
+      r'<body[^>]*>([\s\S]*?)</body>',
+      caseSensitive: false,
+    );
     final match = bodyRegex.firstMatch(html);
     return match?.group(1) ?? html;
   }
 
   /// Ensure HTML has proper XHTML structure with title and CSS
-  static String ensureXhtml(String html, String title,
-      {String cssHref = 'style/book.css'}) {
+  static String ensureXhtml(
+    String html,
+    String title, {
+    String cssHref = 'style/book.css',
+  }) {
     final lower = html.toLowerCase();
     final hasHtmlTag = lower.contains('<html') && lower.contains('</html>');
 
@@ -59,16 +70,23 @@ class HtmlProcessor {
   }
 
   /// Update title and CSS link in existing HTML
-  static String updateTitleAndCss(String html, String title,
-      {String cssHref = 'style/book.css'}) {
+  static String updateTitleAndCss(
+    String html,
+    String title, {
+    String cssHref = 'style/book.css',
+  }) {
     var updated = html;
 
     // Update <title> tag if it exists
-    final titleRegex =
-        RegExp(r'<title[^>]*>([^<]*)</title>', caseSensitive: false);
+    final titleRegex = RegExp(
+      r'<title\b[^>]*/>|<title\b[^>]*>[^<]*</title>',
+      caseSensitive: false,
+    );
     if (titleRegex.hasMatch(updated)) {
-      updated =
-          updated.replaceFirst(titleRegex, '<title>${escape(title)}</title>');
+      updated = updated.replaceFirst(
+        titleRegex,
+        '<title>${escape(title)}</title>',
+      );
     } else {
       // Insert title in <head> or after <html>
       final headRegex = RegExp(r'<head[^>]*>', caseSensitive: false);
@@ -89,8 +107,11 @@ class HtmlProcessor {
 
     // Remove all existing stylesheet links
     final linkPattern = RegExp(
-        r'<link[^>]*rel\s*=\s*["' "'" r']?stylesheet[^>]*>\s*',
-        caseSensitive: false);
+      r'<link[^>]*rel\s*=\s*["'
+      "'"
+      r']?stylesheet[^>]*>\s*',
+      caseSensitive: false,
+    );
     updated = updated.replaceAll(linkPattern, '');
 
     // Insert our stylesheet before </head>
@@ -119,10 +140,13 @@ class HtmlProcessor {
 
       // Replace existing xml:lang and lang values
       tag = tag.replaceAll(
-          RegExp(r'xml:lang\s*=\s*"[^"]*"', caseSensitive: false),
-          'xml:lang="en"');
+        RegExp(r'xml:lang\s*=\s*"[^"]*"', caseSensitive: false),
+        'xml:lang="en"',
+      );
       tag = tag.replaceAll(
-          RegExp(r'\blang\s*=\s*"[^"]*"', caseSensitive: false), 'lang="en"');
+        RegExp(r'\blang\s*=\s*"[^"]*"', caseSensitive: false),
+        'lang="en"',
+      );
 
       // Add if missing
       if (!RegExp(r'xml:lang\s*=', caseSensitive: false).hasMatch(tag)) {
@@ -140,8 +164,20 @@ class HtmlProcessor {
 
   // XHTML void elements that must be self-closed (e.g. <br/> not <br>)
   static const _xhtmlVoidElements = {
-    'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
-    'link', 'meta', 'param', 'source', 'track', 'wbr',
+    'area',
+    'base',
+    'br',
+    'col',
+    'embed',
+    'hr',
+    'img',
+    'input',
+    'link',
+    'meta',
+    'param',
+    'source',
+    'track',
+    'wbr',
   };
 
   /// Convert HTML5-serialised void elements to XHTML self-closing form.
@@ -170,7 +206,9 @@ class HtmlProcessor {
       // e.g., class="main align-center"> on its own line (AI drops the opening <tag)
       preprocessed = preprocessed.replaceAll(
         RegExp(
-          r'^[ \t]*(?:[\w:.-]+\s*=\s*(?:"[^"]*"|' "'[^']*'" r')\s*)+>[ \t]*$',
+          r'^[ \t]*(?:[\w:.-]+\s*=\s*(?:"[^"]*"|'
+          "'[^']*'"
+          r')\s*)+>[ \t]*$',
           multiLine: true,
         ),
         '',
@@ -184,7 +222,10 @@ class HtmlProcessor {
 
       final fragment = html_parser.parseFragment(preprocessed);
       // html package serialises to HTML5; convert void elements to XHTML self-closing form
-      return _selfCloseVoidElements(fragment.outerHtml);
+      // and write its non-breaking spaces as XML knows them: XHTML has no &nbsp;.
+      return _selfCloseVoidElements(
+        fragment.outerHtml,
+      ).replaceAll('&nbsp;', '&#160;');
     } catch (_) {
       return html;
     }
@@ -246,11 +287,12 @@ class HtmlProcessor {
   /// check is correct before *and* after image substitution.
   static bool isImageOnlyContent(String html) {
     // Remove <img> tags.
-    var withoutImages =
-        html.replaceAll(RegExp(r'<img[^>]*/?>', caseSensitive: false), '');
+    var withoutImages = html.replaceAll(
+      RegExp(r'<img[^>]*/?>', caseSensitive: false),
+      '',
+    );
     // Remove {{IMG:N}} placeholder tokens.
-    withoutImages =
-        withoutImages.replaceAll(RegExp(r'\{\{IMG:\d+\}\}'), '');
+    withoutImages = withoutImages.replaceAll(RegExp(r'\{\{IMG:\d+\}\}'), '');
     // Strip remaining HTML tags.
     final textOnly = stripHtmlTags(withoutImages);
     return textOnly.trim().isEmpty;
@@ -291,9 +333,10 @@ class HtmlProcessor {
 
     // SVG/image-heavy fixed-layout pages are fragile under HTML5 repair.
     // Keep the original XML-ish markup intact for e-readers.
-    final hasSvgMarkup = RegExp(r'<svg\b|<image\b|xlink:href\s*=|<foreignObject\b',
-            caseSensitive: false)
-        .hasMatch(body);
+    final hasSvgMarkup = RegExp(
+      r'<svg\b|<image\b|xlink:href\s*=|<foreignObject\b',
+      caseSensitive: false,
+    ).hasMatch(body);
 
     if (!hasSvgMarkup) {
       // Repair malformed HTML from AI output

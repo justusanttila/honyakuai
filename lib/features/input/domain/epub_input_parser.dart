@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:epubx/epubx.dart';
+import '../../epub/domain/services/epub_file.dart';
 import '../../epub/domain/services/epub_parser.dart';
 import 'book_input_parser.dart';
 
@@ -19,7 +19,7 @@ class EpubInputParser extends BookInputParser {
   @override
   Future<BookParseResult> parse(String filePath) async {
     final bytes = await File(filePath).readAsBytes();
-    final book = await EpubReader.readBook(bytes);
+    final book = await readEpub(bytes);
 
     final chapters = await EpubParser(book: book).extractChapters();
 

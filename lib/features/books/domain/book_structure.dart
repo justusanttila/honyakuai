@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/providers/translation_providers.dart';
 import '../../../core/utils/book_id.dart';
+import '../../epub/domain/services/epub_file.dart';
 import '../../input/domain/input_style_registry.dart';
 import '../../input/domain/scene_gap_backfill.dart';
 import '../../input/domain/syosetu_html_parser.dart';
@@ -94,7 +95,7 @@ class BookStructure {
 
     EpubBook? epub;
     if (parser.id == 'epub') {
-      epub = await EpubReader.readBook(await file.readAsBytes());
+      epub = await readEpub(await file.readAsBytes());
       metadata['title'] = epub.Title ?? 'Unknown Title';
       metadata['author'] = epub.Author ?? 'Unknown Author';
     }

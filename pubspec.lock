@@ -818,14 +818,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.0.0"
-  json2yaml:
-    dependency: "direct main"
-    description:
-      name: json2yaml
-      sha256: da94630fbc56079426fdd167ae58373286f603371075b69bf46d848d63ba3e51
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.0.1"
   json_annotation:
     dependency: transitive
     description:
@@ -1191,8 +1183,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: ce6e42f34badcd2eb6e8f0e585105199307eef48
-      resolved-ref: ce6e42f34badcd2eb6e8f0e585105199307eef48
+      ref: "f34b8e749a866562f3e393b16a2291023b07b715"
+      resolved-ref: "f34b8e749a866562f3e393b16a2291023b07b715"
       url: "https://github.com/justusanttila/read_aloud.git"
     source: git
     version: "0.1.0"
@@ -1714,7 +1706,7 @@ packages:
     source: hosted
     version: "1.1.0"
   xml:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: xml
       sha256: "971043b3a0d3da28727e40ed3e0b5d18b742fa5a68665cca88e74b7876d5e025"

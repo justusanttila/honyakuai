@@ -11,6 +11,11 @@ typedef PhonePlayerView = ({
   String book,
   bool playing,
   bool nextChapter,
+
+  /// How far into the chapter the voice is and how long the chapter is, once
+  /// known, and whether the voice is moving on just now.
+  ({Duration at, Duration length})? progress,
+  bool moving,
 });
 
 /// A button of the player, or of headphones. Android also presses them, such
@@ -29,7 +34,7 @@ enum PhonePlayerButton {
 /// While it is there, the app goes on reading out of view and with the
 /// screen off (ListeningService.kt).
 class PhonePlayer {
-  PhonePlayer({required this.onPressed});
+  PhonePlayer({required this.onPressed, required this.onSeek});
 
   static const channel = MethodChannel('honyakuai/listening');
 
@@ -37,6 +42,9 @@ class PhonePlayer {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   final ValueChanged<PhonePlayerButton> onPressed;
+
+  /// Called with the place in the chapter its bar was dragged to.
+  final ValueChanged<Duration> onSeek;
   PhonePlayerView? _shown;
 
   /// The reader the buttons go to.
@@ -57,12 +65,15 @@ class PhonePlayer {
         'book': view.book,
         'playing': view.playing,
         'nextChapter': view.nextChapter,
+        'at': view.progress?.at.inMilliseconds,
+        'length': view.progress?.length.inMilliseconds,
+        'moving': view.moving,
       }),
     );
   }
 
   /// Shows [picture] beside the title. Android takes the player's colours
-  /// from it, or from the app's icon when it is null.
+  /// from it. When it is null it shows the app's own picture.
   void setCover(Uint8List? picture) {
     if (identical(_owner, this)) unawaited(_send('cover', picture));
   }
@@ -75,6 +86,10 @@ class PhonePlayer {
   }
 
   static Future<void> _pressed(MethodCall call) async {
+    if (call.method == 'seek') {
+      _owner?.onSeek(Duration(milliseconds: call.arguments as int));
+      return;
+    }
     final button = PhonePlayerButton.values
         .where((button) => button.name == call.method)
         .firstOrNull;

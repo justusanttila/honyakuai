@@ -28,4 +28,4 @@ order: 6
 <p>Every change comes as a card, and nothing happens until you approve it. In a list of titles, you can take single ones off first. Shelves and titles have <strong>Undo</strong> afterwards.</p>
 
 <h3>Saved Chats</h3>
-<p>Chats are saved on this device, so you can keep several and come back to them. Long-press a message you sent to edit it; the chat goes on from there.</p>
+<p>Chats are saved on this device, so you can keep several and come back to them. Each account that signs in on the device has its own. Long-press a message you sent to edit it; the chat goes on from there.</p>

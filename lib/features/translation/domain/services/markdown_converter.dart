@@ -50,9 +50,7 @@ class MarkdownConverter {
   static const _rubyStart = '\x04';
   static const _rubyMiddle = '\x05';
   static const _rubyEnd = '\x06';
-  static final _rubyRun = RegExp(
-    '(?:$_rubyStart[^$_rubyEnd]*$_rubyEnd)+',
-  );
+  static final _rubyRun = RegExp('(?:$_rubyStart[^$_rubyEnd]*$_rubyEnd)+');
   static final _rubyOne = RegExp(
     '$_rubyStart([^$_rubyMiddle]*)$_rubyMiddle([^$_rubyEnd]*)$_rubyEnd',
   );
@@ -94,9 +92,9 @@ class MarkdownConverter {
       _walkNode(node, buf);
     }
 
-    var result = _writeRuby(buf.toString())
-        .replaceAll(_blankRun, _gapMark)
-        .replaceAll(_blankMark, '');
+    var result = _writeRuby(
+      buf.toString(),
+    ).replaceAll(_blankRun, _gapMark).replaceAll(_blankMark, '');
 
     // Collapse 3+ consecutive newlines to a single blank line.
     result = result.replaceAll(RegExp(r'\n{3,}'), '\n\n');
@@ -515,7 +513,7 @@ class MarkdownConverter {
 
   /// Convert inline Markdown markers within [text] to XHTML inline elements.
   ///
-  /// Order: bold (`**`) → italic (`*`) → sup → sub.
+  /// Order: bold (`**`) → italic (`*`) → dots (`==`) → sup.
   /// Bold must be processed before italic to avoid partial `**` matches.
   static String _convertInline(String text) {
     var s = text;
@@ -541,6 +539,12 @@ class MarkdownConverter {
     s = s.replaceAllMapped(
       RegExp(r'(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)'),
       (m) => '<em>${m.group(1)}</em>',
+    );
+
+    // ==text== → <span class="em-sesame">text</span>
+    s = s.replaceAllMapped(
+      RegExp('==(?=[^=])(.+?)=='),
+      (m) => '<span class="em-sesame">${m.group(1)}</span>',
     );
 
     // ^text^ → <sup>text</sup>

@@ -1,25 +1,21 @@
 part of 'reader_view.dart';
 
-/// How long a page turned by hand has to lie still before the voice goes on
-/// from it. Leafing through several, it doesn't start on each.
-const _voiceFollowsAfter = Duration(milliseconds: 600);
-
 /// Reading the book aloud: the words being read are marked, the pages turn
-/// with the voice, and the voice goes along to a page turned to by hand.
+/// with the voice, and turning one by hand pauses it.
 mixin _Listening on ConsumerState<ReaderView> {
   /// The voice, made when it is first asked for.
   BookListening? _listening;
   ListeningStatus _voiceWas = ListeningStatus.off;
 
   /// Whether the pages turn with the voice. Not while the reader has turned
-  /// to another one and the voice hasn't come along.
+  /// to another one.
   bool _follows = false;
-
-  /// Runs from a turn by hand until the voice comes along.
-  Timer? _comingAlong;
 
   /// The item of the page view the voice is turning to.
   int? _voiceGoal;
+
+  /// Where the voice has come to while the app is out of view.
+  ListeningPlace? _heardUnseen;
 
   /// Whether the bars go once the voice starts, as they do after the button
   /// in them, but not while its own buttons are being used.
@@ -28,18 +24,12 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// Whether books are translated to English.
   bool _english = false;
 
-  /// How the series' names are said, once the voice or its sheet needs them;
-  /// null in it for a book without a series.
-  Future<WordLearning?>? _names;
-
   /// Android's player for the voice, and whether it has the book's cover.
-  late final _player = PhonePlayer(onPressed: _playerPressed);
+  late final _player = PhonePlayer(
+    onPressed: _playerPressed,
+    onSeek: _playerDragged,
+  );
   bool _hasCover = false;
-
-  /// The chapters whose words were looked at, each once while the reader is
-  /// open, and what the user said when asked about them.
-  final _wordsSeen = <String>{};
-  bool? _asksAi;
 
   _ReaderViewState get _state => this as _ReaderViewState;
 
@@ -63,59 +53,27 @@ mixin _Listening on ConsumerState<ReaderView> {
     await _voice.start(place, page: from == null);
   }
 
-  void _stayWithVoice() {
-    _comingAlong?.cancel();
-    _comingAlong = null;
-    _follows = true;
-  }
+  void _stayWithVoice() => _follows = true;
 
-  /// The reader turned to another page. Once it lies still the voice goes on
-  /// from its top.
+  /// The reader turned to another page, which pauses the voice. Going on
+  /// starts from the top of the page then shown ([_toggleVoice]).
   void _turnedByHand() {
     _follows = false;
-    _comingAlong?.cancel();
-    _comingAlong = _listening?.isOn ?? false
-        ? Timer(_voiceFollowsAfter, _bringVoice)
-        : null;
-  }
-
-  void _bringVoice() {
-    _comingAlong = null;
-    final voice = _listening;
-    if (!mounted || voice == null || !voice.isOn) return;
-    if (_isPageBusy || !_state._onTop) {
-      _comingAlong = Timer(_voiceFollowsAfter, _bringVoice);
-      return;
-    }
-    if (_voiceIsHere) {
-      setState(() => _follows = true);
-      return;
-    }
-    // Paused, it goes there when it is let go on. A page without a
-    // translation it can't read, and a sample of a voice isn't the book.
-    final top = _topOfPage();
-    final readsBook =
-        voice.status == ListeningStatus.preparing || voice.place != null;
-    if (voice.status == ListeningStatus.paused || top == null || !readsBook) {
-      setState(() {});
-      return;
-    }
-    _follows = true;
-    unawaited(voice.start(top, page: true));
+    _listening?.pause();
   }
 
   /// Pauses, or goes on: from the top of the page shown when the reader has
   /// turned to another one meanwhile.
   void _toggleVoice() {
     final voice = _listening!;
-    if (voice.status == ListeningStatus.paused && !_follows && !_voiceIsHere) {
+    if (!voice.isGoing && !_follows && !_voiceIsHere) {
       if (_topOfPage() case final top?) {
         _stayWithVoice();
         unawaited(voice.start(top, page: true));
         return;
       }
     }
-    if (voice.status == ListeningStatus.paused) _stayWithVoice();
+    if (!voice.isGoing) _stayWithVoice();
     voice.toggle();
   }
 
@@ -139,73 +97,81 @@ mixin _Listening on ConsumerState<ReaderView> {
       isScrollControlled: true,
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.75,
-        child: ListeningSheet(listening: _voice, names: _namesHere()),
+        child: ListeningSheet(listening: _voice),
       ),
     );
-    if (start == true && mounted) await _listen(from: from);
+    if (start != true || !mounted) return;
+    if (from == null && _voice.status == ListeningStatus.paused) {
+      _toggleVoice();
+    } else {
+      await _listen(from: from);
+    }
   }
 
   BookListening get _voice => _listening ??= BookListening(
     output: ref.read(speechOutputProvider)(),
-    book: () => mounted ? _state._book : null,
+    book: () => _bookNow,
     load: _state._textForSearch,
     settings: () => ref.read(listeningSettingsProvider),
     onMoved: _followVoice,
-    learn: _learnWords,
+    renew: _renewBook,
+    waitForNext: _waitForNext,
   )..addListener(_voiceChanged);
 
-  Future<WordLearning?> _namesHere() => _names ??= WordLearning.ofBook(
-    ref.read(databaseProvider),
-    widget.bookId,
-    _voice.output.readings,
-  );
+  /// The book as the voice knows it. Out of view nothing is built, so what
+  /// is loaded or translated meanwhile isn't in the reader's own.
+  ReaderBook? get _bookNow => !mounted
+      ? null
+      : _state._hidden
+      ? _newest ?? _state._book
+      : _state._book;
+  ReaderBook? _newest;
 
-  /// How long the voice waits at the start for names that are asked for
-  /// without a question. What comes later is right from then on.
-  static const _waitsForNames = Duration(seconds: 20);
-
-  /// Has the AI say how the unknown words of a chapter are said: after
-  /// asking the user when the voice starts there, or by itself when they
-  /// chose that. Nothing here keeps the voice from reading.
-  Future<void> _learnWords(ListeningText text, {required bool first}) async {
+  Future<void> _renewBook() async {
+    if (!mounted || !_state._hidden) return;
     try {
-      final names = await _namesHere();
-      final asks = ref.read(listeningSettingsProvider).asksAi ?? _asksAi;
-      if (!mounted || names == null || asks == false) return;
-      // Of a chapter after this one nothing is asked before the user agreed.
-      if (asks == null && !first) return;
-      // Nor while nobody sees the question, as when a chapter is chosen on
-      // the lock screen.
-      final view = WidgetsBinding.instance.lifecycleState;
-      if (asks == null && view != null && view != AppLifecycleState.resumed) {
-        return;
-      }
-      final ai = ref.read(aiServiceProvider);
-      final chapter = '${text.chapter} ${text.isComplete}';
-      if (ai == null || !_wordsSeen.add(chapter)) return;
-      final words = names.missing(await _voice.output.unknownWords(text.text));
-      if (!mounted || words.isEmpty) return;
-      final model = readingModelFor(ai);
-      if (asks == null) {
-        final agreed = await showUnknownWords(
-          context,
-          words: words,
-          learn: () => names.learn(words, model),
-          onAlways: () =>
-              ref.read(listeningSettingsProvider.notifier).askAi(true),
-        );
-        _asksAi = agreed;
-        // The setting can still be changed to ask by itself.
-        if (!agreed) _wordsSeen.remove(chapter);
-        return;
-      }
-      final learning = names.learn(words, model);
-      await (first
-          ? learning.timeout(_waitsForNames, onTimeout: () {})
-          : learning);
+      final stored = await ref.read(readerBookProvider(widget.bookId).future);
+      if (mounted && _state._hidden) _newest = stored;
     } catch (e) {
-      AppLogger().w('Could not learn how names are said', error: e);
+      AppLogger().w('Could not look at the book again', error: e);
     }
+  }
+
+  Future<bool> _waitForNext(ReaderChapter? next) async {
+    if (!mounted) return false;
+    // The voice is made ahead of what is heard, so a short chapter may end
+    // before its first words have asked for this.
+    if (_state._hidden) {
+      final chapters = _bookNow?.chapters ?? const [];
+      final at = next == null ? chapters.length : chapters.indexOf(next);
+      if (at > 0) await _readOnUnseen(chapters[at - 1].key);
+      if (!mounted) return false;
+    }
+    if (!ref
+        .read(nextChaptersProvider.notifier)
+        .isComing(widget.bookId, next?.missing.firstOrNull?.chapterIndex)) {
+      return false;
+    }
+    await Future<void>.delayed(const Duration(seconds: 2));
+    return mounted;
+  }
+
+  /// The chapter whose next one was looked for with the app out of view.
+  String? _readOnAfter;
+
+  /// Out of view the voice gets the next chapter ready as the page does in
+  /// view, for those who chose that. The phone's player hears of a chapter
+  /// that came in either way.
+  Future<void> _readOnUnseen(String chapter) async {
+    if (_readOnAfter == chapter) return;
+    _readOnAfter = chapter;
+    await _renewBook();
+    if (!mounted || !_state._hidden) return;
+    _showPlayer();
+    if (!ref.read(readsOnProvider)) return;
+    final book = _bookNow;
+    final at = book?.indexOfKey(chapter) ?? -1;
+    if (at >= 0) _state._getReady(book!.chapters.elementAtOrNull(at + 1));
   }
 
   /// Where the page shown starts.
@@ -242,8 +208,6 @@ mixin _Listening on ConsumerState<ReaderView> {
       _state._setChrome(false);
     }
     if (!voice.isOn) {
-      _comingAlong?.cancel();
-      _comingAlong = null;
       _follows = false;
       _hidesBars = false;
       // The sheet says it itself while it is open.
@@ -254,6 +218,7 @@ mixin _Listening on ConsumerState<ReaderView> {
       }
     }
     _showPlayer();
+    _keepUnseen();
     setState(() {});
   }
 
@@ -261,7 +226,7 @@ mixin _Listening on ConsumerState<ReaderView> {
   void _showPlayer() {
     if (!PhonePlayer.supported) return;
     final voice = _listening;
-    final book = _state._book;
+    final book = _bookNow;
     final chapter = voice?.chapter;
     final at = chapter == null ? -1 : book?.indexOfKey(chapter) ?? -1;
     if (voice == null || !voice.isOn || at < 0) {
@@ -275,6 +240,8 @@ mixin _Listening on ConsumerState<ReaderView> {
       book: book.title,
       playing: voice.isGoing,
       nextChapter: voice.hasNextChapter,
+      progress: voice.progress,
+      moving: voice.status == ListeningStatus.playing,
     ));
     if (!_hasCover) {
       _hasCover = true;
@@ -287,9 +254,13 @@ mixin _Listening on ConsumerState<ReaderView> {
     try {
       final book = await store.db.booksDao.getBook(widget.bookId);
       final cover = book == null ? null : await store.coverOf(book);
-      if (mounted) _player.setCover(cover?.picture.bytes);
+      final picture =
+          cover?.picture.bytes ??
+          (book == null ? null : await siteCoverOf(book));
+      if (mounted) _player.setCover(picture);
     } catch (e) {
       AppLogger().w('The player has no cover', error: e);
+      if (mounted) _player.setCover(null);
     }
   }
 
@@ -314,6 +285,13 @@ mixin _Listening on ConsumerState<ReaderView> {
         _moveVoice(voice.previousChapter);
       case PhonePlayerButton.nextChapter:
         _moveVoice(voice.nextChapter);
+    }
+  }
+
+  void _playerDragged(Duration at) {
+    final voice = _listening;
+    if (mounted && voice != null && voice.isOn) {
+      _moveVoice(() => voice.seek(at));
     }
   }
 
@@ -378,7 +356,8 @@ mixin _Listening on ConsumerState<ReaderView> {
     final reader = _state;
     final place = _listening?.place;
     final book = reader._book;
-    if (!mounted || place == null || book == null || _isPageBusy) return;
+    if (!mounted || place == null || book == null) return;
+    if (reader._hidden || _isPageBusy) return;
     final controller = reader._controller!;
 
     final chapter = book.indexOfKey(place.chapter);
@@ -414,13 +393,9 @@ mixin _Listening on ConsumerState<ReaderView> {
     }
   }
 
-  /// Whether the reader has turned away from the page being read aloud, and
-  /// the voice isn't coming along: it is paused, or can't read this page.
+  /// Whether the reader has turned away from the page being read aloud.
   bool get _awayFromVoice =>
-      !_follows &&
-      _comingAlong == null &&
-      (_listening?.isOn ?? false) &&
-      _listening?.place != null;
+      !_follows && (_listening?.isOn ?? false) && _listening?.place != null;
 
   void _backToVoice() {
     setState(_stayWithVoice);
@@ -472,15 +447,54 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// off mid-word; on Android the player keeps it going.
   void _listeningHidden() {
     if (defaultTargetPlatform == TargetPlatform.iOS) _listening?.pause();
+    _keepUnseen();
+  }
+
+  /// While the app is out of view its pages stand still, so the reader's
+  /// place is kept from the voice: Android may end the app before it is
+  /// opened again.
+  void _keepUnseen() {
+    final voice = _listening;
+    final place = voice?.place;
+    if (!_state._hidden || place == null) return;
+    if (voice!.isGoing) unawaited(_readOnUnseen(place.chapter));
+    if (!_follows) return;
+    _heardUnseen = place;
+    unawaited(
+      _state._places.reached(widget.bookId, place.chapter, atEnd: false),
+    );
+    ref
+        .read(readerPositionProvider(widget.bookId).notifier)
+        .save(ReaderPosition(place.chapter, place.block, place.offset));
+    if (!voice.isGoing) unawaited(_state._places.flush(widget.bookId));
+  }
+
+  /// The app is back in view: the page goes to where the voice is, or where
+  /// it stopped meanwhile.
+  void _listeningShown() {
+    final heard = _heardUnseen;
+    _heardUnseen = null;
+    _readOnAfter = null;
+    final reader = _state;
+    // The voice may be in a chapter that came in meanwhile.
+    if (_newest case final book? when mounted) {
+      _newest = null;
+      setState(() => reader._takeBook(book));
+    }
+    if (!mounted || heard == null) return;
+    // What the reader was doing there wins.
+    if (reader._searching || reader._picked != null) return;
+    final place = _listening?.place ?? heard;
+    final chapter = reader._book?.indexOfKey(place.chapter) ?? -1;
+    if (chapter < 0) return;
+    _openChapter(chapter, _Anchor(place.block, place.offset), byVoice: true);
   }
 
   void _endListening() {
-    _comingAlong?.cancel();
     _player.hide();
     _listening?.removeListener(_voiceChanged);
     _listening?.dispose();
     _listening = null;
-    unawaited(_names?.then((names) => names?.dispose()));
   }
 }
 
