@@ -767,14 +767,42 @@ class EditorChat extends ChangeNotifier {
     }
   }
 
+  /// The editor's tools, whose changes also tell the model that they were
+  /// approved. The model makes them as proposals, so with a result that
+  /// says only what changed, it can tell the user that they still wait for
+  /// approval.
+  List<mpa.RegisteredTool> _toolsFor(EditorWorkspace ws, EditorMode mode) => [
+    for (final tool in buildEditorTools(ws, mode, _languages))
+      if (editorMutatingTools.contains(tool.definition.name))
+        mpa.RegisteredTool(
+          definition: tool.definition,
+          policy: tool.policy,
+          handler: (call, {cancelToken}) async {
+            final result = await tool.handler(call, cancelToken: cancelToken);
+            if (result.isError) return result;
+            // Only a change applied without asking has no card.
+            final approval = _proposals.containsKey(call.id)
+                ? 'The user has approved this change; it is not waiting for '
+                      'approval.'
+                : 'The user has auto-approve on, so this change was not '
+                      'shown for approval and is not waiting for it.';
+            return mpa.ToolResult(
+              toolCallId: result.toolCallId,
+              content: '${result.content}\n$approval',
+            );
+          },
+        )
+      else
+        tool,
+  ];
+
   /// Runs a change outside the model's own rounds.
   Future<mpa.ToolResult> _runTool(mpa.ToolCall call, EditorWorkspace ws) async {
     String error;
     try {
-      final tool = buildEditorTools(
+      final tool = _toolsFor(
         ws,
         EditorMode.edit,
-        _languages,
       ).firstWhere((t) => t.definition.name == call.name);
       return await tool.handler(call, cancelToken: _cancel);
     } on DioException catch (e) {
@@ -889,11 +917,7 @@ class EditorChat extends ChangeNotifier {
         },
       ),
       tools: [
-        for (final tool in buildEditorTools(
-          _workspaceForTurn(),
-          mode,
-          _languages,
-        ))
+        for (final tool in _toolsFor(_workspaceForTurn(), mode))
           if (_toolNames?.contains(tool.definition.name) ?? true) tool,
       ],
       autoApproveRequiredTools: autoApprove,
