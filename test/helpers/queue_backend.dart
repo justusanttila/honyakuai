@@ -155,6 +155,7 @@ class QueueBackend
 mpa.ToolTurn submit(
   String id,
   Map<String, String> pages, {
+  Map<String, String> titles = const {},
   int? input,
   List<Map<String, dynamic>> thinkingBlocks = const [],
 }) => mpa.ToolTurn(
@@ -163,7 +164,11 @@ mpa.ToolTurn submit(
     mpa.ToolCall(
       id: id,
       name: 'submit_translation',
-      arguments: {'pages': pages, 'glossary_entries': []},
+      arguments: {
+        'pages': pages,
+        'glossary_entries': [],
+        if (titles.isNotEmpty) 'titles': titles,
+      },
     ),
   ],
   inputTokens: input,

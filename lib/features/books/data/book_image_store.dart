@@ -13,6 +13,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/utils/escaped_path.dart';
 import '../../../services/app_logger.dart';
+import '../../epub/domain/services/epub_file.dart';
 import '../../translation_file/domain/translation_file.dart';
 
 final bookImageStoreProvider = Provider<BookImageStore>(
@@ -66,7 +67,7 @@ class BookImageStore {
   /// [bookId], and notes on the book that they are stored. Returns how
   /// many pictures it holds.
   Future<int> storeFromEpub(String bookId, String epubPath) async {
-    final book = await EpubReader.readBook(await File(epubPath).readAsBytes());
+    final book = await readEpub(await File(epubPath).readAsBytes());
     return storeFromBook(bookId, book);
   }
 
@@ -593,9 +594,7 @@ class BookImageStore {
     var readFile = false;
     if (epub != null) {
       try {
-        found = epubCoverOf(
-          await EpubReader.readBook(await File(epub).readAsBytes()),
-        );
+        found = epubCoverOf(await readEpub(await File(epub).readAsBytes()));
         readFile = true;
       } catch (e) {
         AppLogger().w('Could not read the cover of $epub: $e');
@@ -754,8 +753,11 @@ class BookImageStore {
     return null;
   }
 
-  static String _clean(String path) {
-    var s = path.replaceAll('\\', '/').toLowerCase();
+  static String _clean(String path) => cleanPath(path).toLowerCase();
+
+  /// [path] from the top of the book, without steps up out of it.
+  static String cleanPath(String path) {
+    var s = path.replaceAll('\\', '/');
     while (s.startsWith('../')) {
       s = s.substring(3);
     }

@@ -55,7 +55,13 @@ class ListeningText {
   /// The start of the sentence that has the place at [offset] of [block].
   int sentenceAt(int block, int offset) {
     final index = _indexOf(block, offset);
-    if (index >= text.length) return text.length;
+    return index >= text.length ? text.length : sentenceHolding(index);
+  }
+
+  /// The start of the sentence at [index] of [text], or of the last one
+  /// before it.
+  int sentenceHolding(int index) {
+    if (_sentences.isEmpty) return text.length;
     return _sentences
         .lastWhere(
           (sentence) => sentence.start <= index,

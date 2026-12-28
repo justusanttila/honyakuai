@@ -164,8 +164,8 @@ class LibrarySync extends ChangeNotifier {
   /// each round asks whether it may run.
   final CloudBilling billing;
 
-  /// Buying the plan in Google Play, in a build from there; null where it
-  /// is bought on anttila.dev.
+  /// Buying the plan in Google Play or the App Store, in a build from
+  /// there; null where it is bought on anttila.dev.
   final StoreCheckout? storeCheckout;
 
   final Duration every;

@@ -1,3 +1,6 @@
+/// What a file has for a text. YAML reads a term such as `100` as a number.
+String? yamlText(Object? value) => value == null ? null : '$value';
+
 class GlossaryEntry {
   final int? id; // Database ID (null for new entries)
   final String term;
@@ -71,32 +74,34 @@ class GlossaryEntry {
   }
 
   factory GlossaryEntry.fromMap(Map<String, dynamic> map) {
-    final term = map['term'] as String?;
-    final preferredEnglish = map['preferred_en'] as String?;
+    final term = yamlText(map['term']);
+    final preferredEnglish = yamlText(map['preferred_en']);
 
     // For English-only entries, term can be empty but preferredEnglish is required
     // For regular entries, both should be present
-    if (preferredEnglish == null || preferredEnglish.isEmpty) {
+    if (preferredEnglish == null || preferredEnglish.trim().isEmpty) {
       throw const FormatException('GlossaryEntry must have preferred_en');
     }
 
     return GlossaryEntry(
       term: term ?? '', // Empty string for English-only entries
-      reading: map['reading'] as String?,
-      partOfSpeech: map['pos'] as String?,
+      reading: yamlText(map['reading']),
+      partOfSpeech: yamlText(map['pos']),
       preferredEnglish: preferredEnglish,
-      notes: map['notes'] as String?,
+      notes: yamlText(map['notes']),
       priority: map['priority'] is int
           ? map['priority'] as int
           : int.tryParse('${map['priority']}') ?? 0,
-      aliases:
-          (map['aliases'] as List?)?.map((e) => e.toString()).toList() ??
-          const [],
+      aliases: switch (map['aliases']) {
+        final List<dynamic> several => [
+          for (final alias in several) ?yamlText(alias),
+        ],
+        null => const [],
+        final one => ['$one'],
+      },
       gender: genderOf(map['gender']),
-      isSystem: map['is_system'] as bool? ?? false,
-      updatedAt: map['updated_at'] != null
-          ? DateTime.parse(map['updated_at'] as String)
-          : DateTime.now(),
+      isSystem: map['is_system'] == true,
+      updatedAt: DateTime.tryParse('${map['updated_at']}'),
     );
   }
 }
@@ -115,7 +120,7 @@ class BookSummary {
   factory BookSummary.fromMap(Map<String, dynamic>? map) {
     if (map == null) return const BookSummary();
     return BookSummary(
-      overall: map['overall'] as String? ?? '',
+      overall: yamlText(map['overall']) ?? '',
       chapters:
           (map['chapters'] as List?)
               ?.map((c) => ChapterSummary.fromMap(_yamlToMap(c)))
@@ -153,9 +158,9 @@ class ChapterSummary {
 
   factory ChapterSummary.fromMap(Map<String, dynamic> map) {
     return ChapterSummary(
-      chapterId: map['chapter_id'] as String? ?? '',
-      title: map['title'] as String? ?? '',
-      summary: map['summary'] as String? ?? '',
+      chapterId: yamlText(map['chapter_id']) ?? '',
+      title: yamlText(map['title']) ?? '',
+      summary: yamlText(map['summary']) ?? '',
     );
   }
 }
@@ -195,9 +200,9 @@ class BookHistory {
   };
 
   factory BookHistory.fromMap(Map<String, dynamic> map) => BookHistory(
-    title: map['title'] as String? ?? '',
-    author: map['author'] as String? ?? '',
-    translatedAt: map['translated_at'] as String? ?? '',
-    chapterCount: map['chapters'] as int? ?? 0,
+    title: yamlText(map['title']) ?? '',
+    author: yamlText(map['author']) ?? '',
+    translatedAt: yamlText(map['translated_at']) ?? '',
+    chapterCount: int.tryParse('${map['chapters']}') ?? 0,
   );
 }

@@ -89,7 +89,7 @@ lib/
 | `glossary_entries` | Term, preferred English, reading, gender, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
 | `bookmarks` | A paragraph marked in the reader, by its row, so it holds when the chapter is translated again. |
 | `summary_lines` | What happens in a chapter, a line on the paragraph it is about (schema 29). `outdated` marks one whose text was edited by hand since. |
-| `word_readings` | How a name is said aloud, one per word and series (schema 34): `symbols` for the voice, empty when the AI had no usable answer, and `respelling` when the user wrote it. Synced with the library. |
+| `word_readings` | How a name is said aloud, one per word and series (schema 34): `symbols` for the voice, empty when the AI had no usable answer, and `respelling` when the user wrote it. Synced with the library. Not used since Phonon took Kokoro's place. |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 | `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
@@ -206,10 +206,8 @@ Rules worth knowing:
 Files outside the database: kept pictures (`book_images`, by hash, in
 the support folder), the pages of a web novel import until its chapters are
 stored (`Documents/HonyakuAI/syosetu`; those of one the app was closed in
-the middle of stay 30 days) and
-saved novel searches
-(`Documents/HonyakuAI/novel_searches`) live under the documents folder;
-the database, the app log (`logs/honyakuai.log`) and reader data live in
+the middle of stay 30 days) live under the documents folder;
+the database, the library chats beside it (`library_chats`), the app log (`logs/honyakuai.log`) and reader data live in
 the app support folder.
 
 ## 4. Screens and navigation
@@ -857,8 +855,8 @@ the selection panel) runs `translatePassagesAgain` on it.
 **Reading aloud** (`lib/features/listening`) is in beta: only builds with
 the beta feature `listening` have its button (`listeningInBuild`), and only
 for English translations. The `read_aloud` package makes the voice, in one of
-two ways. On the device it is Kokoro; `VoiceFilesNotifier` downloads its files
-(about 340 MB, checked by SHA-256) into `voices/` in the app's support folder,
+two ways. On the device it is Phonon, compressed (`deviceSpeechModel`);
+`VoiceFilesNotifier` downloads its files (about 93 MB, checked by SHA-256) into `voices/` in the app's support folder,
 shared by accounts and left out of backups. Or a service makes it, OpenRouter
 or Venice, chosen in the Listen sheet apart from the provider that translates.
 A service uses the key stored for that provider (`getApiKeyFor`), and its
@@ -877,7 +875,12 @@ paragraph without a translation. Every start has a number (`_run`), and what
 an earlier one still had going ends when it isn't the latest. `VoiceOutput`
 keeps the last ten minutes or so of audio (`SpeechMemory`), and going back
 starts where a piece that was read began (`_heard`), so it finds that audio:
-the voice is there at once, and a service isn't paid twice.
+the voice is there at once, and a service isn't paid twice. Going on after a
+pause uses the same way back: it starts the sentence again, or the one before
+when less than two seconds of it were heard (`ListeningSettings.goesBack`).
+While a voice is tried (`tryVoice`) the book waits, paused at its sentence
+(`_held`). Another voice or speed chosen while paused is only heard once the
+book goes on (`_remakes`).
 
 **Android's player.** While the book is read, `PhonePlayer`
 (listening/data/phone_player.dart) keeps Android's own player up to date:
@@ -886,30 +889,26 @@ the notification drawer, the lock screen and headphone buttons.
 `mediaPlayback`, which keeps the voice going out of view, pauses it for calls,
 other apps' audio and pulled out headphones, and sends each button to Dart.
 Android draws the player and takes its colours from the book's cover, or from
-the app's icon without one. The app has no Android tests: the service was
+`drawable-nodpi/listening_cover.webp` without one. Its bar is the chapter,
+measured in time worked out from the letters (`BookListening.progress`);
+dragging it goes to the sentence there (`seek`). The app has no Android tests: the service was
 tried with Robolectric when it was made.
-
-**Unknown words.** The voice on the device guesses words its dictionary
-lacks. `WordLearning` (listening/domain/word_learning.dart) has the readings
-saved for the book's series, asks the translating model for the missing ones
-(only the words, a sentence with each, and what the glossary says of the
-original) and hands them to the voice through the `WordReadings` it shares
-with it. `ListeningSettings.asksAi` says when: null asks the user when a
-chapter with unknown words is started (`showUnknownWords`), true asks right
-after a translation run (`readingsAfterRunProvider`, not after a stopped one)
-and when an older chapter is started, false never. Later chapters are asked
-for while the one before is read, without a question. The user hears and
-corrects them in `PronunciationsScreen`. The voices of a service read in
-their own way and take none of this.
 
 The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
 the words being read (`_MatchMarks.spoken`) and turns to the page the voice is
-on, also in the middle of a sentence. When a page turned by hand
-has lain still for a moment, the voice goes on from its top (`_bringVoice`),
-unless the sentence being read ends there anyway; a selection, a search or a
-finger on the page holds both up. Paused, it stays where it was, "Back to the
-voice" leads there, and going on starts from the page shown (`_toggleVoice`).
-Pages the voice turns count as read. What stands in stacked quotes is said by
+on, also in the middle of a sentence; a selection, a search or a finger on the
+page holds that up. Turning a page by hand pauses the voice (`_turnedByHand`),
+unless the sentence being read ends there anyway. "Back to the voice" then
+leads to where it was, and going on starts from the page shown
+(`_toggleVoice`).
+Pages the voice turns count as read. With the app out of view no frame is
+drawn and no page turns, so the voice itself keeps the reader's place
+(`_keepUnseen`), and the page goes there on coming back (`_listeningShown`).
+The voice then also asks for the stored book itself at the end of each
+chapter (`_renewBook`), so it goes on into one that was translated meanwhile,
+and it gets the next chapter ready for those who chose that. While the next
+chapter is on its way (`NextChapters.isComing`), the voice waits for it, up to
+15 minutes. What stands in stacked quotes is said by
 two or three voices together (`ListeningSettings.crowd`), and a service is
 paid for each. While it reads, the volume buttons set the
 volume, the space bar pauses, the screen stays on (`wakelock_plus`), and
@@ -1168,7 +1167,7 @@ term found only inside a longer katakana or kanji word
   its own database, and the books added signed out have one too (the
   `account_databases` package: `databases/unsigned/` and
   `databases/accounts/<id>/` in the support folder, each with its
-  `book_images` and `reader_images`). `databaseFolder()` is the open one's
+  `book_images`, `reader_images` and `library_chats`). `databaseFolder()` is the open one's
   folder, and `AppDatabase()` the open one, which `databaseProvider`
   follows.
   - A switch first stops running work (`stopRunningWork`: web novel
@@ -1186,7 +1185,11 @@ term found only inside a longer katakana or kanji word
   - A merge copies the synced tables with `drift_row_sync`'s
     `copyRowsFrom`, as if another device sent them; a book that came in
     keeps its file paths, `images_stored_at` and `download_state`. The
-    model conversations stay behind.
+    model conversations stay behind. Library chats come along, their shelf
+    cards with the new keys of the series and shelves (`mergeChats`).
+  - Library chats that builds before kept for all accounts together
+    (`Documents/HonyakuAI/novel_searches`) go to the library open at the
+    next start, with their shelf cards closed (`adoptSharedChats`).
   - The device's binding to an account is the library's account: the
     signed-out library syncs with none. On the first start of this build
     the old library goes to the account the device synced with

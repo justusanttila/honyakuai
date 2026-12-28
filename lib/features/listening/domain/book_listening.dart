@@ -39,6 +39,14 @@ enum ListeningPace {
       : slow;
 }
 
+/// About how many letters a voice reads in a second at its own pace, until it
+/// has read enough to tell.
+const _lettersPerSecond = 15.0;
+
+/// Paused sooner than this into a sentence, the voice goes back to the one
+/// before it.
+const _leastHeardAgain = Duration(seconds: 2);
+
 /// Reads the open book aloud from a place on, one chapter after another,
 /// until it is stopped or comes to something that isn't translated.
 ///
@@ -51,7 +59,8 @@ class BookListening extends ChangeNotifier {
     required this.load,
     required this.settings,
     this.onMoved,
-    this.learn,
+    this.renew,
+    this.waitForNext,
   });
 
   final SpeechOutput output;
@@ -65,10 +74,17 @@ class BookListening extends ChangeNotifier {
   /// within a sentence.
   final VoidCallback? onMoved;
 
-  /// Called with a chapter's text before it is read, to learn how the names
-  /// in it are said. The voice waits for it at the start ([first]); a later
-  /// chapter is handed over while the one before it is read.
-  final Future<void> Function(ListeningText text, {required bool first})? learn;
+  /// Has [book] give what is stored by now, before the chapter after the one
+  /// that was read is looked for.
+  final Future<void> Function()? renew;
+
+  /// Waits a moment if the chapter after one, [next] in the book or null when
+  /// it has none yet, is on its way: being loaded or translated. False when
+  /// it isn't.
+  final Future<bool> Function(ReaderChapter? next)? waitForNext;
+
+  /// How long the voice waits for a chapter that is on its way.
+  static const _longestWait = Duration(minutes: 15);
 
   ListeningStatus _status = ListeningStatus.off;
   ListeningStatus get status => _status;
@@ -86,12 +102,33 @@ class BookListening extends ChangeNotifier {
   /// everything up to where it will stop is.
   final ahead = ValueNotifier<int?>(0);
 
-  /// How many seconds of speech are made in a second, once some are.
+  /// How many seconds of speech are made in a second, once some are. After a
+  /// change of voice or speed it is as before until the new one is known.
   double? get pace => _madeIn == Duration.zero
-      ? null
+      ? _paceBefore
       : _spoken.inMicroseconds / _madeIn.inMicroseconds;
+  double? _paceBefore;
+
+  void _measureAgain() {
+    _paceBefore = pace;
+    _spoken = _madeIn = Duration.zero;
+  }
+
   Duration _spoken = Duration.zero;
   Duration _madeIn = Duration.zero;
+
+  /// What the voice has read, and how long it took.
+  int _lettersRead = 0;
+  Duration _readFor = Duration.zero;
+
+  /// How many letters it reads in a second, and in which chapter that was
+  /// worked out. It stays the same through a chapter, so that the chapter's
+  /// length does too.
+  double _rate = _lettersPerSecond;
+  String? _rateOf;
+
+  /// How many sentences the voice has come to since the latest start.
+  int _reachedSince = 0;
 
   /// Where each sentence that was made lies, until the voice has read it.
   final _places = Map<SpokenSentence, _Spoken>.identity();
@@ -130,16 +167,39 @@ class BookListening extends ChangeNotifier {
   ListeningPlace? get place {
     final current = _current;
     if (current == null) return null;
-    final heard = _status == ListeningStatus.preparing ? 0.0 : output.heard;
-    final length = current.end - current.start;
-    // The last letter is still on the sentence's own page.
-    final at = current.start + (length * heard).floor().clamp(0, length - 1);
-    final (:block, :offset) = current.text.placeAt(at);
+    final (:block, :offset) = current.text.placeAt(_letterOf(current));
     return (chapter: current.text.chapter, block: block, offset: offset);
   }
 
-  /// The chapter being read, or about to be. Null while a sample is.
-  String? get chapter => _current?.text.chapter ?? _startsIn;
+  /// The letter of the chapter's text the voice is at.
+  int _letterOf(_Spoken current) {
+    final length = current.end - current.start;
+    // The last letter is still on the sentence's own page.
+    return current.start + (length * _heardOfIt).floor().clamp(0, length - 1);
+  }
+
+  double get _heardOfIt =>
+      _status == ListeningStatus.preparing || _remakes || _tries
+      ? 0
+      : output.heard;
+
+  /// About how far into the chapter the voice is and how long the chapter
+  /// takes to read, going by its letters. Null before the first word.
+  ({Duration at, Duration length})? get progress {
+    final current = _current ?? _held;
+    if (current == null) return null;
+    return (
+      at: _timeOf(_letterOf(current)),
+      length: _timeOf(current.text.text.length),
+    );
+  }
+
+  Duration _timeOf(int letters) =>
+      Duration(milliseconds: (letters * 1000 / _rate).round());
+
+  /// The chapter being read, or about to be, also while a sample is
+  /// read in between.
+  String? get chapter => (_current ?? _held)?.text.chapter ?? _startsIn;
   String? _startsIn;
 
   /// Whether a pause was asked for before the first word came.
@@ -164,16 +224,46 @@ class BookListening extends ChangeNotifier {
   }
 
   /// Reads [sample] with the voice and speed chosen now, to hear them and to
-  /// see whether the device keeps up. Listening to the book ends.
+  /// see whether the device keeps up. The book waits meanwhile, and is paused
+  /// where it was once the sample is over.
   Future<void> tryVoice(String sample) {
+    if (!_tries) _held = _current;
+    _tries = true;
     _current = null;
     _startsIn = null;
-    _spoken = _madeIn = Duration.zero;
-    return _play((run) => _read(run, sample));
+    _measureAgain();
+    return _play((run) => _read(run, sample), sample: true);
   }
 
-  Future<void> _play(Stream<SpokenSentence> Function(int run) sentences) async {
+  /// Whether a sample is read, rather than the book.
+  bool get isTrying => _tries;
+  bool _tries = false;
+
+  /// The sentence of the book that waits for the sample.
+  _Spoken? _held;
+
+  /// Whether the sentence has to be made again before a pause is over: its
+  /// audio is gone, or in another voice.
+  bool _remakes = false;
+
+  /// Ends the sample; the book, if it was being read, is paused again.
+  Future<void> endSample() async {
+    if (!_tries) return;
+    _run++;
+    _end(goesBack: true);
+    await _halt();
+  }
+
+  Future<void> _play(
+    Stream<SpokenSentence> Function(int run) sentences, {
+    bool sample = false,
+  }) async {
     final run = ++_run;
+    if (!sample) {
+      _tries = false;
+      _held = null;
+    }
+    _remakes = false;
     _message = null;
     _failed = false;
     _pausesAtStart = false;
@@ -182,9 +272,11 @@ class BookListening extends ChangeNotifier {
     try {
       await _halt();
       if (run != _run) return;
-      await output.open(_chosen = settings());
+      _choose(settings());
+      await output.open(_chosen);
       if (run != _run) return;
       _places.clear();
+      _reachedSince = 0;
       _ending = null;
       _allMade = false;
       ahead.value = 0;
@@ -200,12 +292,28 @@ class BookListening extends ChangeNotifier {
       _playing = playing.then((_) {}, onError: (_) {});
       await playing;
       if (run != _run) return;
-      _end(message: _ending);
+      _end(message: _ending, goesBack: true);
     } catch (e, st) {
       if (run != _run) return;
       AppLogger().e('Reading aloud failed', error: e, stackTrace: st);
-      _end(message: 'Reading aloud stopped: $e', failed: true);
+      _end(message: 'Reading aloud stopped: $e', failed: true, goesBack: true);
     }
+  }
+
+  /// Another voice or speed takes another time for the chapter.
+  void _choose(ListeningSettings settings) {
+    final was = _chosen;
+    _chosen = settings;
+    if (_rateOf != null &&
+        was.speed == settings.speed &&
+        was.service == settings.service &&
+        was.voice == settings.voice &&
+        was.onlineVoice?.voice.id == settings.onlineVoice?.voice.id) {
+      return;
+    }
+    _lettersRead = 0;
+    _readFor = Duration.zero;
+    _rateOf = null;
   }
 
   Stream<SpokenSentence> _read(int run, String text, {int from = 0}) async* {
@@ -226,32 +334,23 @@ class BookListening extends ChangeNotifier {
     String from,
     int Function(ListeningText text) firstOf,
   ) async* {
-    var key = from;
-    int Function(ListeningText)? first = firstOf;
-    while (run == _run) {
-      final index = book()?.indexOfKey(key) ?? -1;
-      if (index < 0) return;
-      final listed = book()!.chapters[index];
-      if (listed.isMissing) {
-        _finish('The next chapter is not translated yet.');
-        return;
-      }
-      final chapter = await load(listed);
-      if (run != _run) return;
-      if (chapter == null) throw StateError('the chapter could not be opened');
-      final text = ListeningText.of(chapter);
-      final start = first?.call(text) ?? 0;
-      if (first != null) {
-        await learn?.call(text, first: true);
-        if (run != _run) return;
-      } else if (learn case final learn?) {
-        // It may have been translated since the chapter before began.
-        unawaited(learn(text, first: false));
-      }
-      first = null;
-      unawaited(_learnNext(key));
+    final index = book()?.indexOfKey(from) ?? -1;
+    if (index < 0) return;
+    final listed = book()!.chapters[index];
+    if (listed.isMissing) {
+      _finish('The next chapter is not translated yet.');
+      return;
+    }
+    ListeningText? text = await _textOf(listed);
+    var start = firstOf(text);
+    while (text != null && run == _run) {
       await for (final sentence in _read(run, text.text, from: start)) {
-        _places[sentence] = _Spoken(text, sentence.start, sentence.end);
+        _places[sentence] = _Spoken(
+          text,
+          sentence.start,
+          sentence.end,
+          sentence.audio.duration + sentence.pauseAfter,
+        );
         yield sentence;
       }
       if (run != _run) return;
@@ -259,28 +358,51 @@ class BookListening extends ChangeNotifier {
         _finish('What comes next is not translated yet.');
         return;
       }
-      // The book may have grown, or chapters moved, since it was read.
-      final now = book();
-      final at = now?.indexOfKey(key) ?? -1;
-      final next = at < 0 ? null : now!.chapters.elementAtOrNull(at + 1);
-      if (next == null) {
-        _finish('That was the end of the book.');
-        return;
-      }
-      key = next.key;
+      text = await _after(run, text.chapter);
+      start = 0;
     }
   }
 
-  /// Hands over the chapter after [key], if there is one to read.
-  Future<void> _learnNext(String key) async {
-    final learn = this.learn;
-    final now = book();
-    final at = now?.indexOfKey(key) ?? -1;
-    if (learn == null || at < 0) return;
-    final next = now!.chapters.elementAtOrNull(at + 1);
-    if (next == null || next.isMissing) return;
-    final chapter = await load(next);
-    if (chapter != null) await learn(ListeningText.of(chapter), first: false);
+  Future<ListeningText> _textOf(ReaderChapter listed) async {
+    final chapter = await load(listed);
+    if (chapter == null) throw StateError('the chapter could not be opened');
+    return ListeningText.of(chapter);
+  }
+
+  /// The chapter after [key], waited for when it is on its way. Without one
+  /// the voice ends there, and says why.
+  Future<ListeningText?> _after(int run, String key) async {
+    final waiting = Stopwatch()..start();
+    var waited = false;
+    while (true) {
+      // The book may have grown, or chapters moved, since it was read.
+      await renew?.call();
+      if (run != _run) return null;
+      final now = book();
+      final at = now?.indexOfKey(key) ?? -1;
+      final next = at < 0 ? null : now!.chapters.elementAtOrNull(at + 1);
+      final text = next == null || next.isMissing ? null : await _textOf(next);
+      if (run != _run) return null;
+      if (text != null && text.isComplete) return text;
+      if (waiting.elapsed < _longestWait &&
+          (await waitForNext?.call(next) ?? false)) {
+        waited = true;
+        continue;
+      }
+      if (waited) {
+        // It may have come in just after the last look.
+        waited = false;
+        continue;
+      }
+      if (run == _run && text == null) {
+        _finish(
+          next == null
+              ? 'That was the end of the book.'
+              : 'The next chapter is not translated yet.',
+        );
+      }
+      return text;
+    }
   }
 
   void _finish(String ending) {
@@ -292,6 +414,15 @@ class BookListening extends ChangeNotifier {
     final reached = _places.remove(sentence);
     if (reached != null) {
       _current = reached;
+      _reachedSince++;
+      if (_rateOf != reached.text.chapter) {
+        _rateOf = reached.text.chapter;
+        _rate = _lettersRead < 1000
+            ? _lettersPerSecond * _chosen.speed
+            : _lettersRead / (_readFor.inMilliseconds / 1000);
+      }
+      _lettersRead += reached.end - reached.start;
+      _readFor += reached.length;
       _heard.add(reached);
       if (_heard.length > 500) _heard.removeAt(0);
     }
@@ -325,6 +456,8 @@ class BookListening extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Goes on after a pause, from the start of the sentence unless the user
+  /// chose otherwise.
   void resume() {
     if (_pausesAtStart) {
       _pausesAtStart = false;
@@ -332,6 +465,24 @@ class BookListening extends ChangeNotifier {
       return;
     }
     if (_status != ListeningStatus.paused) return;
+    final current = _current;
+    if (_remakes && current != null) {
+      _goTo(current.text, current.start);
+      return;
+    }
+    final heard = current == null ? Duration.zero : current.length * _heardOfIt;
+    // Nothing was said yet that could be said again.
+    final isFresh = _reachedSince <= 1 && heard == Duration.zero;
+    if (current != null && settings().goesBack && !isFresh) {
+      // Only to what was heard since the start: pausing over and over doesn't
+      // lead further and further back.
+      if (heard < _leastHeardAgain && _reachedSince > 1) {
+        previous();
+      } else {
+        _goTo(current.text, current.start);
+      }
+      return;
+    }
     output.resume();
     _status = ListeningStatus.playing;
     notifyListeners();
@@ -399,12 +550,28 @@ class BookListening extends ChangeNotifier {
     _goTo(current.text, heard?.start ?? before);
   }
 
-  /// Reads the sentence again, as after a change of voice or speed.
+  /// Goes to the sentence that is about [at] into the chapter ([progress]).
+  void seek(Duration at) {
+    final current = _current;
+    if (current == null) return;
+    final letter = (at.inMilliseconds * _rate / 1000).round();
+    _goTo(current.text, current.text.sentenceHolding(letter));
+  }
+
+  /// Reads the sentence again, after a change of voice or speed. Paused, it
+  /// does so once it goes on.
   void again() {
     final current = _current;
     if (current == null || !isOn) return;
-    _spoken = _madeIn = Duration.zero;
+    _measureAgain();
+    if (_status == ListeningStatus.paused) {
+      _remakes = true;
+      notifyListeners();
+      return;
+    }
+    final waits = _pausesAtStart;
     _goTo(current.text, current.start);
+    if (waits) pause();
   }
 
   void _goTo(ListeningText text, int start) {
@@ -436,16 +603,22 @@ class BookListening extends ChangeNotifier {
     await output.close();
   }
 
-  void _end({String? message, bool failed = false}) {
+  /// Nothing is read any more, or, with [goesBack] after a sample, the book
+  /// is paused where it was.
+  void _end({String? message, bool failed = false, bool goesBack = false}) {
+    final held = goesBack ? _held : null;
+    _held = null;
+    _tries = false;
+    _remakes = held != null;
     _watch?.cancel();
     _watch = null;
     _places.clear();
-    _current = null;
+    _current = held;
     _startsIn = null;
     _pausesAtStart = false;
     _message = message;
     _failed = failed;
-    _status = ListeningStatus.off;
+    _status = held == null ? ListeningStatus.off : ListeningStatus.paused;
     if (!_disposed) notifyListeners();
   }
 
@@ -470,9 +643,12 @@ class BookListening extends ChangeNotifier {
 }
 
 class _Spoken {
-  const _Spoken(this.text, this.start, this.end);
+  const _Spoken(this.text, this.start, this.end, [this.length = Duration.zero]);
 
   final ListeningText text;
   final int start;
   final int end;
+
+  /// How long the voice takes for it, once it is made.
+  final Duration length;
 }

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -107,6 +109,35 @@ class BookCover extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The cover [book]'s site has for it, for a web novel without one of its own,
+/// or null. It is the picture [BookCover] shows, so it is mostly in memory.
+Future<Uint8List?> siteCoverOf(Book book) {
+  final url = book.coverUrl ?? '';
+  if (book.coverPicture != null || url.isEmpty) return Future.value();
+  final done = Completer<Uint8List?>();
+  final stream = NetworkImage(url).resolve(ImageConfiguration.empty);
+  late final ImageStreamListener listener;
+  listener = ImageStreamListener(
+    (info, _) async {
+      stream.removeListener(listener);
+      if (done.isCompleted) return info.dispose();
+      try {
+        final png = await info.image.toByteData(format: ImageByteFormat.png);
+        done.complete(png?.buffer.asUint8List());
+      } catch (_) {
+        done.complete(null);
+      } finally {
+        info.dispose();
+      }
+    },
+    onError: (_, _) {
+      if (!done.isCompleted) done.complete(null);
+    },
+  );
+  stream.addListener(listener);
+  return done.future;
 }
 
 /// Whether [book] shows a cover now.

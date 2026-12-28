@@ -41,16 +41,21 @@ void main() {
       expect(back.crowd, ['ann', 'bob', 'cid']);
     });
 
-    test('remember whether the AI is asked, or that the user is', () {
-      for (final asks in [true, false, null]) {
-        final settings = _online.copyWith(asksAi: () => asks);
-        expect(stored(settings.toJson()).asksAi, asks);
-      }
+    test('remember whether a pause goes back, which it does at first', () {
+      expect(stored(_online.toJson()).goesBack, isTrue);
+      final settings = _online.copyWith(goesBack: false);
+      expect(stored(settings.toJson()).goesBack, isFalse);
     });
 
     test('of before there were services still hold', () {
-      final old = stored({'voice': 'bf_emma', 'speed': 1.2});
-      expect((old.voice, old.speed, old.service), ('bf_emma', 1.2, null));
+      final old = stored({'voice': 'hugh', 'speed': 1.2});
+      expect((old.voice, old.speed, old.service), ('hugh', 1.2, null));
+    });
+
+    test('with a voice of Kokoro’s start with the first of now', () {
+      final old = stored({'voice': 'bf_emma', 'asksAi': true});
+      expect(old.voice, 'pippa');
+      expect(old.crowd, hasLength(3));
     });
 
     test('of a service that is gone fall back on the device', () {

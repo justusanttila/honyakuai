@@ -118,17 +118,26 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
   return sync;
 });
 
-/// Buying Anttila Sync in Google Play, in a build from there; null in
-/// every other build. Honyaku AI is in no other store that sells plans.
+/// The app store that sells the plan in a build from [distribution]:
+/// Google Play, or the App Store on iPhone, iPad and Mac. Null elsewhere:
+/// the plan is bought on anttila.dev.
+PlanStore? planStoreOf(Distribution distribution) => switch (distribution) {
+  Distribution.googlePlay => PlanStore.googlePlay,
+  Distribution.appStore || Distribution.macAppStore => PlanStore.appStore,
+  _ => null,
+};
+
+/// Buying Anttila Sync in the store this build came from, or null.
 StoreCheckout? honyakuStoreCheckout(
   SupabaseCloud cloud,
   Distribution distribution,
 ) {
+  final store = planStoreOf(distribution);
   final appId = honyakuStore.appId;
-  if (distribution != Distribution.googlePlay || appId == null) return null;
+  if (store == null || appId == null) return null;
   return StoreCheckout(
     billing: cloud,
-    store: PlanStore.googlePlay,
+    store: store,
     appId: appId,
     products: {SyncPlan.sync: storeProductId(appId, SyncPlan.sync)},
     spaceProducts: storeSpaceProducts(appId),

@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../core/providers/project_provider.dart';
 import '../../../core/utils/platform_files.dart';
 import '../../../services/app_logger.dart';
 import 'providers/glossary_provider.dart';
@@ -24,24 +23,19 @@ Future<void> pickAndImportGlossary(BuildContext context, WidgetRef ref) async {
   }
   if (yamlPath == null) return;
 
-  final before = ref.read(userGlossaryEntriesProvider).value?.length ?? 0;
-  await ref.read(glossaryManagerProvider.notifier).importFromYaml(yamlPath);
-  final failure = ref.read(glossaryManagerProvider).error;
-  if (failure != null) {
-    AppLogger().w('Failed to import glossary from $yamlPath', error: failure);
-    snacks.error('Failed to import glossary: $failure');
-    return;
+  try {
+    final added = await ref
+        .read(glossaryManagerProvider.notifier)
+        .importFromYaml(yamlPath);
+    snacks.success(
+      added > 0
+          ? 'Added $added glossary term(s) to this series'
+          : 'No new terms: the series already has them all',
+    );
+  } catch (e) {
+    AppLogger().w('Failed to import glossary from $yamlPath', error: e);
+    snacks.error(
+      'Failed to import glossary: ${e is FormatException ? e.message : e}',
+    );
   }
-  final projectId = ref.read(currentProjectIdProvider);
-  final after =
-      (await ref
-              .read(glossaryRepositoryProvider)
-              .fetchGlossary(projectId: projectId))
-          .where((e) => !e.isSystem)
-          .length;
-  snacks.success(
-    after > before
-        ? 'Added ${after - before} glossary term(s) to this series'
-        : 'No new terms: the series already has them all',
-  );
 }

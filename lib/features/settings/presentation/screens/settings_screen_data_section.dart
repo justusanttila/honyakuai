@@ -195,6 +195,8 @@ Future<void> confirmResetDatabase(BuildContext context, WidgetRef ref) async {
     await stopRunningWork(ProviderScope.containerOf(context, listen: false));
 
     await AppDatabase.resetDatabase();
+    // The library chats stay, but the new library numbers its series anew.
+    await closeShelfCards(await databaseFolder());
 
     // Clear the currently loaded book paths so the chapter list does not
     // re-appear by re-parsing the epub file against the now-empty database.
@@ -254,8 +256,9 @@ Future<void> _resetAccountCopy(BuildContext context) async {
     'Confirm Reset',
     'This deletes your books from this device and signs you out. They stay '
         'in your account and on your other devices: signing in again '
-        'downloads them. Other settings (API key, language, etc.) will be '
-        'kept. Continue?',
+        'downloads them. Library chats are kept only on this device and are '
+        'deleted with them. Other settings (API key, language, etc.) will '
+        'be kept. Continue?',
     'Delete and Sign Out',
   );
   if (confirm != true || !context.mounted) return;

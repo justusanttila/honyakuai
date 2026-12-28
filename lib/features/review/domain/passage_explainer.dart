@@ -465,7 +465,9 @@ class PassageExplainer {
         'from now on, call update_glossary; list_glossary shows what it '
         'has.\n'
         '- The reader sees each change as a card to approve or reject, so '
-        'do not write the new text out as well. If one was rejected, do not '
+        'do not write the new text out as well. Its result comes once they '
+        'have decided and says what became of it, so a change that went '
+        'through is no longer up for approval. If one was rejected, do not '
         'repeat it.';
   }
 
