@@ -152,17 +152,12 @@ void main() {
     expect(await output.read(text, _online).length, 2);
     expect(asked, hasLength(2));
 
-    // What two people say at once is read by two others.
+    // What two people say at once is asked for once, in the same voice.
     asked.clear();
     expect(await output.read('""Yes!"" they said.', _online).length, 2);
-    expect(
-      [for (final body in asked) (body['voice'], body['input'])],
-      unorderedEquals([
-        ('ann', '"Yes!"'),
-        ('bob', '"Yes!"'),
-        ('eve', 'they said.'),
-      ]),
-    );
+    expect([
+      for (final body in asked) (body['voice'], body['input']),
+    ], unorderedEquals([('eve', '"Yes!"'), ('eve', 'they said.')]));
     await output.close();
   });
 
