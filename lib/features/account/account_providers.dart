@@ -7,6 +7,7 @@ import 'package:encrypted_sync/account/account_keys.dart';
 import 'package:encrypted_sync/billing/store_checkout.dart';
 import 'package:encrypted_sync/cloud/cloud_types.dart';
 import 'package:encrypted_sync/cloud/supabase_cloud.dart';
+import 'package:encrypted_sync/cloud/time_limit_client.dart';
 import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
 import 'package:encrypted_sync/crypto/key_vault.dart';
 import 'package:encrypted_sync/crypto/keyring.dart';
@@ -24,7 +25,6 @@ import '../reader/data/reading_places.dart';
 import 'domain/cloud_config.dart';
 import 'domain/library_sync.dart';
 import 'domain/pulled_changes.dart';
-import 'domain/time_limit_client.dart';
 
 /// Where HonyakuAI keeps the account's keys on this device. One instance
 /// for the whole app: on macOS each change rewrites one keychain item.

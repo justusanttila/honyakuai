@@ -1132,7 +1132,7 @@ term found only inside a longer katakana or kanji word
   soon after a local write, and when the app comes back to the front
   (`resumed`), as timers stand still while a phone has the app frozen. A
   round that found the cloud out of reach is tried again after 5, 15 and
-  30 seconds. Requests go through `TimeLimitClient`, so a connection that
+  30 seconds. Requests go through `encrypted_sync`'s `TimeLimitClient`, so a connection that
   died while the phone slept fails instead of holding every later round.
   `SyncTitle` shows a round longer than a second, and being
   offline, beside the Library title. The database records changes only once
