@@ -93,7 +93,8 @@ enum LibrarySyncStatus {
 /// `StorySync` does for stories).
 ///
 /// A round runs when someone signs in, when this device is unlocked, every
-/// [every], and soon after anything is written here. The database only
+/// [every], when the app comes back to the front ([resumed]), and soon
+/// after anything is written here. The database only
 /// starts recording changes once someone signs in, so a device that never
 /// syncs keeps no outbox.
 class LibrarySync extends ChangeNotifier {
@@ -176,6 +177,22 @@ class LibrarySync extends ChangeNotifier {
 
   LibrarySyncStatus get status => _status;
   LibrarySyncStatus _status = LibrarySyncStatus.signedOut;
+
+  /// Whether a round is at work, from its first question to the cloud on:
+  /// [LibrarySyncStatus.syncing] only comes once the account, its plan and
+  /// its keys are checked, which a slow connection draws out. False where
+  /// the last round found that this device can't sync, as the next ones
+  /// only check whether it still can't.
+  bool get working =>
+      _working &&
+      switch (_status) {
+        LibrarySyncStatus.locked ||
+        LibrarySyncStatus.otherAccount ||
+        LibrarySyncStatus.unpaid ||
+        LibrarySyncStatus.outdated => false,
+        _ => true,
+      };
+  bool _working = false;
 
   /// What went wrong in the last round, when it [LibrarySyncStatus.failed].
   String? get error => _error;
@@ -267,6 +284,9 @@ class LibrarySync extends ChangeNotifier {
   String? _syncAccount;
   Timer? _round;
   Timer? _check;
+  Timer? _retry;
+  int _offlineRounds = 0;
+  DateTime? _roundAt;
   Future<void>? _running;
   bool _again = false;
   bool _disposed = false;
@@ -282,6 +302,43 @@ class LibrarySync extends ChangeNotifier {
     requestSync();
   }
 
+  /// How old the last round has to be for [resumed] to start another, so
+  /// going back and forth between windows doesn't sync each time.
+  static const resumeAfter = Duration(seconds: 30);
+
+  /// The app came back to the front. Its timers stood still while the phone
+  /// had it frozen, so what other devices did meanwhile is fetched now
+  /// rather than up to [every] later.
+  void resumed() {
+    final at = _roundAt;
+    if (at == null ||
+        _status == LibrarySyncStatus.offline ||
+        clock().difference(at).abs() >= resumeAfter) {
+      requestSync();
+    }
+  }
+
+  /// How soon a round that found the cloud out of reach is tried again: a
+  /// phone just woken has its connection back in a moment. After these the
+  /// round every [every] is enough.
+  static const offlineRetries = [
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+  ];
+
+  void _retryOffline() {
+    if (_status != LibrarySyncStatus.offline) {
+      _offlineRounds = 0;
+      return;
+    }
+    // Only while sync runs by itself ([start]).
+    if (_round == null || _disposed || _stopped) return;
+    if (_offlineRounds < offlineRetries.length) {
+      _retry = Timer(offlineRetries[_offlineRounds++], requestSync);
+    }
+  }
+
   /// Runs a round now, or right after the one running.
   void requestSync() {
     if (_disposed || _stopped) return;
@@ -289,12 +346,22 @@ class LibrarySync extends ChangeNotifier {
       _again = true;
       return;
     }
-    _running = _loop().whenComplete(() => _running = null);
+    _retry?.cancel();
+    _running = _loop().whenComplete(() {
+      _running = null;
+      _retryOffline();
+    });
   }
 
   /// Runs a round and waits for it, for "Sync now" and tests.
-  Future<void> syncNow() async {
+  Future<void> syncNow() {
     requestSync();
+    return idle;
+  }
+
+  /// Once no round is running, at once when none is.
+  @visibleForTesting
+  Future<void> get idle async {
     while (_running != null) {
       await _running;
     }
@@ -303,6 +370,7 @@ class LibrarySync extends ChangeNotifier {
   Future<void> _loop() async {
     do {
       _again = false;
+      _roundAt = clock();
       try {
         await _roundOnce();
       } on Object catch (error, stackTrace) {
@@ -320,6 +388,10 @@ class LibrarySync extends ChangeNotifier {
         );
       }
     } while (_again && !_disposed && !_stopped);
+    if (_working) {
+      _working = false;
+      if (!_disposed) notifyListeners();
+    }
   }
 
   /// Ends the round running after the step it is at and starts no other,
@@ -330,6 +402,7 @@ class LibrarySync extends ChangeNotifier {
     _sync?.stop();
     _round?.cancel();
     _check?.cancel();
+    _retry?.cancel();
     while (_running != null) {
       await _running;
     }
@@ -361,6 +434,8 @@ class LibrarySync extends ChangeNotifier {
       _set(LibrarySyncStatus.otherAccount);
       return;
     }
+    _working = true;
+    if (!_disposed) notifyListeners();
     if (await _outdated()) {
       _set(LibrarySyncStatus.outdated);
       return;
@@ -910,6 +985,7 @@ class LibrarySync extends ChangeNotifier {
       ..dispose();
     _round?.cancel();
     _check?.cancel();
+    _retry?.cancel();
     if (keys.onUnlocked == requestSync) keys.onUnlocked = null;
     _pulled.close();
     super.dispose();

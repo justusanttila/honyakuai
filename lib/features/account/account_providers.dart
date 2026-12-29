@@ -10,7 +10,9 @@ import 'package:encrypted_sync/cloud/supabase_cloud.dart';
 import 'package:encrypted_sync/crypto/encrypted_cloud.dart';
 import 'package:encrypted_sync/crypto/key_vault.dart';
 import 'package:encrypted_sync/crypto/keyring.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -22,6 +24,7 @@ import '../reader/data/reading_places.dart';
 import 'domain/cloud_config.dart';
 import 'domain/library_sync.dart';
 import 'domain/pulled_changes.dart';
+import 'domain/time_limit_client.dart';
 
 /// Where HonyakuAI keeps the account's keys on this device. One instance
 /// for the whole app: on macOS each change rewrites one keychain item.
@@ -44,6 +47,7 @@ Future<SupabaseCloud> openCloud() => _cloud ??= () async {
   await Supabase.initialize(
     url: CloudConfig.url,
     publishableKey: CloudConfig.key,
+    httpClient: TimeLimitClient(http.Client()),
     authOptions: const FlutterAuthClientOptions(
       authFlowType: AuthFlowType.implicit,
     ),
@@ -108,7 +112,9 @@ final librarySyncProvider = FutureProvider<LibrarySync?>((ref) async {
   await places.backfill();
   final changes = cloud.accountChanges.listen((_) => sync.requestSync());
   final pulled = sync.pulled.listen((scopes) => showPulledChanges(ref, scopes));
+  final lifecycle = AppLifecycleListener(onResume: sync.resumed);
   ref.onDispose(() {
+    lifecycle.dispose();
     changes.cancel();
     pulled.cancel();
     sync.dispose();
