@@ -214,6 +214,13 @@ void main() {
     engine.asked['Two went out.']!.complete();
     await next;
     expect(engine.most, 1);
+    await output.unload();
+    expect(engine.closed, isTrue);
+    // What it read lately needs no voice.
+    await output.open(settings);
+    await output.read('Two went out.', settings).first;
+    expect(engine.asked, hasLength(2));
+    engine.closed = false;
     await output.close();
     expect(engine.closed, isTrue);
   });

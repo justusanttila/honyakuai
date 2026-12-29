@@ -318,6 +318,8 @@ class BookListening extends ChangeNotifier {
   Future<void> _open(int run) async {
     _choose(settings());
     _loading = run;
+    _loaded = true;
+    _unloadLater();
     try {
       await output.open(
         _chosen,
@@ -831,20 +833,69 @@ class BookListening extends ChangeNotifier {
     });
   }
 
-  /// Stops. The voices stay loaded for the next start.
+  /// Stops, and frees the memory the voices take.
   Future<void> stop() async {
     _run++;
     _end();
-    await _halt();
+    await _unload();
   }
 
-  /// Stops and frees the memory the voices take.
+  /// How long the voices stay loaded while nothing is read, also with the
+  /// app out of view. They take some hundred megabytes, and little time to
+  /// load.
+  static const _keptFor = Duration(minutes: 1);
+
+  Timer? _unloading;
+
+  /// Whether the voices were loaded and not let go of since.
+  bool _loaded = false;
+
+  @override
+  void notifyListeners() {
+    _unloadLater();
+    super.notifyListeners();
+  }
+
+  /// Whatever the user does starts the wait again.
+  void _unloadLater() {
+    _unloading?.cancel();
+    if (!_loaded || _disposed) return;
+    if (_rests) _unloading = Timer(_keptFor, () => unawaited(_unload()));
+  }
+
+  /// Whether nothing is read, or about to be.
+  bool get _rests =>
+      _status == ListeningStatus.off || _status == ListeningStatus.paused;
+
+  /// Frees the memory the voices take. A paused book keeps its place, and
+  /// loads them once it goes on.
+  Future<void> _unload() async {
+    if (!_loaded || !_rests) return _halt();
+    final run = ++_run;
+    _making?.cancel();
+    if (_tries) {
+      _end(goesBack: true);
+    } else if (_status == ListeningStatus.paused) {
+      _current = _marked;
+      _remakes = true;
+    }
+    await _halt();
+    // Started again meanwhile.
+    if (run != _run) return;
+    _loaded = false;
+    _unloading?.cancel();
+    await output.unload();
+  }
+
+  /// Stops and frees all the memory this takes.
   Future<void> release() async {
     if (isOn) {
       await stop();
     } else {
       await _halt();
     }
+    _loaded = false;
+    _unloading?.cancel();
     await output.close();
   }
 
@@ -884,6 +935,7 @@ class BookListening extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _making?.cancel();
+    _unloading?.cancel();
     unawaited(release());
     super.dispose();
   }

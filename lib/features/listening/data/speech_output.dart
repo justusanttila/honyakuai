@@ -42,7 +42,11 @@ abstract class SpeechOutput {
   /// How much of the current sentence has been heard, from 0 to 1.
   double get heard;
 
-  /// Frees the memory the voices take. [open] loads them again.
+  /// Frees the memory the device's voices take, but keeps what they read
+  /// lately. [open] loads them again.
+  Future<void> unload();
+
+  /// Frees all the memory this takes. [open] loads the voices again.
   Future<void> close();
 }
 
@@ -187,6 +191,9 @@ class VoiceOutput implements SpeechOutput {
 
   @override
   double get heard => _player.heard;
+
+  @override
+  Future<void> unload() => _closeEngine();
 
   @override
   Future<void> close() async {

@@ -140,5 +140,8 @@ class FakeSpeech implements SpeechOutput {
   }
 
   @override
+  Future<void> unload() async => log.add('unload');
+
+  @override
   Future<void> close() async => log.add('close');
 }

@@ -1099,6 +1099,41 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('it reads on, and paused there it leaves the memory after a '
+        'minute', (tester) async {
+      await start(tester);
+      show(tester, false);
+      await tester.pump(const Duration(minutes: 5));
+      expect(speech.log, isNot(contains('unload')));
+      Future<void> press(String button) =>
+          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            PhonePlayer.channel.name,
+            PhonePlayer.channel.codec.encodeMethodCall(MethodCall(button)),
+            (_) {},
+          );
+      Future<void> unseen() async {
+        for (var i = 0; i < 5; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.idle();
+        }
+      }
+
+      await press('pause');
+      await tester.pump(const Duration(minutes: 1));
+      await unseen();
+      expect(speech.log, contains('unload'));
+      speech.log.clear();
+      await press('play');
+      await unseen();
+      expect(speech.log, contains('open'));
+      show(tester, true);
+      await settle(tester);
+      expect(find.byTooltip('Pause'), findsOneWidget);
+      await unmount(tester);
+    });
+
     testWidgets('it goes on into a chapter that came in meanwhile', (
       tester,
     ) async {

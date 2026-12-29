@@ -886,6 +886,9 @@ While a voice is tried (`tryVoice`) the book waits, paused at its sentence
 book goes on (`_remakes`). `getReady` loads the voice and waits at a sentence
 without a sound. Paused, every way to another sentence only moves where it
 waits (`_waitAt`), and the device makes that sentence meanwhile (`_makeSoon`).
+The device's voices take some hundred megabytes, so `BookListening` lets go of
+them when the voice is turned off, and once nothing was read for a minute, also
+with the app out of view; whatever is read next loads them again.
 
 Words the voice says wrong are written out by the user as they sound
 (`Pronunciations`, listening/domain/pronunciations.dart), for the series

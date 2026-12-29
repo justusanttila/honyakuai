@@ -450,6 +450,66 @@ void main() {
       listening.dispose();
     });
 
+    /// Lets [time] go by, and what ends then come to its end.
+    Future<void> wait(WidgetTester tester, [Duration? time]) async {
+      await tester.pump(time);
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(settle);
+        await tester.pump();
+      }
+    }
+
+    testWidgets('the voices leave the memory when they are turned off', (
+      tester,
+    ) async {
+      unawaited(listening.start((chapter: 'c1', block: 0, offset: 0)));
+      await wait(tester, const Duration(hours: 1));
+      expect(speech.log, isNot(contains('unload')), reason: 'it reads');
+      unawaited(listening.stop());
+      await wait(tester);
+      expect(speech.log.last, 'unload');
+      await wait(tester, const Duration(hours: 1));
+      expect(speech.log.where((what) => what == 'unload'), hasLength(1));
+      listening.dispose();
+    });
+
+    testWidgets(
+      'paused for a minute, it frees the voices and keeps the place',
+      (tester) async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+        await wait(tester);
+        speech.speakNext();
+        speech.heard = 1;
+        final heard = speech.said.last;
+        listening.pause();
+        await wait(tester, const Duration(seconds: 59));
+        expect(speech.log, isNot(contains('unload')));
+        final marked = listening.words!.ranges;
+        await wait(tester, const Duration(seconds: 1));
+        expect(speech.log.last, 'unload');
+        expect(listening.status, ListeningStatus.paused);
+        expect(listening.words!.ranges, marked);
+
+        speech.log.clear();
+        listening.resume();
+        await wait(tester);
+        expect(speech.log, contains('open'));
+        expect(listening.status, ListeningStatus.playing);
+        expect(speech.said.last, anyOf(heard, 'One came in.'));
+        listening.dispose();
+      },
+    );
+
+    testWidgets('a voice that was only tried is freed too', (tester) async {
+      unawaited(listening.tryVoice('A sample.'));
+      await wait(tester);
+      listening.pause();
+      await wait(tester, const Duration(minutes: 1));
+      expect(speech.log.last, 'unload');
+      expect(listening.isOn, isFalse);
+      listening.dispose();
+    });
+
     test('gets ready without a sound, and moves without one', () async {
       await listening.getReady((chapter: 'c1', block: 0, offset: 0));
       await settle();
