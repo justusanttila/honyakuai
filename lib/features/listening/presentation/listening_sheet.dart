@@ -174,6 +174,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     ValueChanged<SpeechVoice> onChosen,
   ) {
     final sorted = byName(voices);
+    final favorites = ref.watch(favoriteVoicesProvider);
     return VoiceMenu<SpeechVoice>(
       key: const Key('listening-voice'),
       label: 'Voice',
@@ -189,7 +190,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
       ],
       filter: ref.watch(voiceFilterProvider),
       favorites: (
-        has: (voice) => settings.favorites.contains(voice.id),
+        has: (voice) => favorites.contains(voice.id),
         onChanged: (voice, favorite) => ref
             .read(listeningSettingsProvider.notifier)
             .favor(voice.id, favorite: favorite),

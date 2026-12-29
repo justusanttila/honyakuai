@@ -86,7 +86,9 @@ class ListeningSettings {
   /// are on this device only.
   final List<SpeechVoice> ownVoices;
 
-  /// The ids of the voices that come first in the lists, whoever makes them.
+  /// The ids of those among [ownVoices] that come first in the lists. The
+  /// others are in the library, which syncs them; earlier builds kept all of
+  /// them here.
   final Set<String> favorites;
 
   /// All that the device can read with.
