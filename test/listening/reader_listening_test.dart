@@ -36,6 +36,16 @@ class _Files extends VoiceFilesNotifier {
 
   @override
   Future<VoiceFiles> look({String? error}) async => state;
+
+  @override
+  Future<void> download() async =>
+      state = VoiceFiles(missing: missing, progress: 0.5);
+
+  /// The download comes to its end.
+  void arrive() {
+    state = VoiceFiles(missing: missing);
+    state = const VoiceFiles(missing: 0);
+  }
 }
 
 const _models = [
@@ -146,6 +156,42 @@ void main() {
     expect(speech.log, isEmpty);
     await unmount(tester);
   });
+
+  for (final closed in [false, true]) {
+    testWidgets('once the voices are downloaded the player is there, '
+        '${closed ? 'also with the sheet closed' : 'in the sheet too'}', (
+      tester,
+    ) async {
+      final db = (await tester.runAsync(readerDatabase))!;
+      addTearDown(db.close);
+      await pump(tester, db, missing: 340000000);
+      await tester.tap(listen);
+      await settle(tester);
+      final files =
+          ProviderScope.containerOf(
+                tester.element(find.byType(ReaderView)),
+              ).read(voiceFilesProvider.notifier)
+              as _Files;
+      await tester.tap(find.text('Download the voices (340 MB)'));
+      await settle(tester);
+      expect(find.text('Downloading the voices, 50%'), findsOneWidget);
+      if (closed) {
+        await tester.tapAt(const Offset(200, 20));
+        await settle(tester);
+      }
+      expect(play, findsNothing);
+
+      files.arrive();
+      await settle(tester);
+      expect(play, findsWidgets);
+      expect(speech.log, contains('open'));
+      expect(speech.said, isEmpty, reason: 'it waits for its play button');
+      await tester.tap(play.last);
+      await settle(tester);
+      expect(speech.said, ['Opening']);
+      await unmount(tester);
+    });
+  }
 
   testWidgets('a service reads with its own key, apart from the translation', (
     tester,
@@ -386,8 +432,13 @@ void main() {
     expect(find.byTooltip('Pause'), findsOneWidget, reason: 'a drag is no tap');
     final left = top();
 
-    // Where it was left the other bars don't reach it.
+    // Where it was left the other bars don't reach it, nor does the phone's
+    // status bar, which comes with them.
+    tester.view.padding = const FakeViewPadding(top: 40, bottom: 20);
     await showBars(tester);
+    expect(top(), left);
+    tester.view.padding = FakeViewPadding.zero;
+    await tester.pump();
     expect(top(), left);
     // All the way up it stays under the one at the top, and goes on up when
     // that one leaves.
@@ -509,6 +560,8 @@ void main() {
                 as Border)
             .top
             .color;
+    // Half as fast again as it is heard is enough.
+    speech.madeIn = const Duration(milliseconds: 667);
     await startReading(tester);
     await settle(tester);
     expect(ring, findsNothing);
@@ -516,7 +569,7 @@ void main() {
     await settle(tester);
 
     for (final (madeIn, warning) in [
-      (800, const Color(0xFFF5A623)),
+      (900, const Color(0xFFF5A623)),
       (2000, const Color(0xFFE5533D)),
     ]) {
       await unmount(tester);
