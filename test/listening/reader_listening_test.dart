@@ -829,6 +829,58 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the voice list opens at the voice in use, with the tags it was '
+      'left with', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    tester.view.physicalSize = const Size(400, 850);
+    await tester.tap(listen);
+    await settle(tester);
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+    final voices = find.byKey(const Key('listening-voice'));
+    final tilly = find.widgetWithText(MenuItemButton, 'Tilly, UK female');
+
+    void expectInView() {
+      final row = tester.getRect(tilly);
+      final list = tester.getRect(
+        find
+            .ancestor(of: tilly, matching: find.byType(SingleChildScrollView))
+            .first,
+      );
+      expect(row.top, greaterThanOrEqualTo(list.top));
+      expect(row.bottom, lessThanOrEqualTo(list.bottom));
+    }
+
+    Finder chip(String tag) => find.widgetWithText(FilterChip, tag);
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await settle(tester);
+    }
+
+    await tap(voices);
+    expectInView();
+    // Also once the list is narrowed, and all of it is back.
+    await tap(chip('Female'));
+    expectInView();
+    await tap(chip('Female'));
+    expectInView();
+
+    await tap(chip('Female'));
+    await tap(find.byTooltip('Close the list'));
+    // Another sheet, later.
+    Navigator.of(tester.element(voices)).pop();
+    await settle(tester);
+    await tap(find.byTooltip('Voice and speed'));
+    await tap(voices);
+    expect(tester.widget<FilterChip>(chip('Female')).selected, isTrue);
+    expect(find.textContaining(', US male'), findsNothing);
+    expectInView();
+    await tap(find.byTooltip('Close the list'));
+    await unmount(tester);
+  });
+
   testWidgets('with touch locked the volume buttons still set the volume '
       'while the voice reads', (tester) async {
     final db = (await tester.runAsync(readerDatabase))!;

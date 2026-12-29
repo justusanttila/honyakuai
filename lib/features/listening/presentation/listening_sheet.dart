@@ -165,6 +165,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         for (final tag in VoiceTag.values)
           (label: tag.label, group: tag.group, isOf: tag.isOf),
       ],
+      filter: ref.watch(voiceFilterProvider),
       favorites: (
         has: (voice) => settings.favorites.contains(voice.id),
         onChanged: (voice, favorite) => ref
