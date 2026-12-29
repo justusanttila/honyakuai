@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:read_aloud/read_aloud.dart';
 
 import '../../reader/domain/reader_document.dart';
@@ -39,6 +41,44 @@ class ListeningText {
   final bool isComplete;
 
   late final List<TextSentence> _sentences = splitSentences(text);
+
+  /// Where the letter at [index] of [before], this chapter as it was until an
+  /// edit, is now. One that was replaced is where the edit starts.
+  int indexFrom(ListeningText before, int index) {
+    // Edits keep the paragraphs, so several in one go are told apart.
+    if (before._pieces.length == _pieces.length) {
+      final at = before._pieces.lastIndexWhere((piece) => piece.start <= index);
+      if (at >= 0) {
+        final was = before._pieces[at];
+        final now = _pieces[at];
+        return now.start +
+            _moved(
+              before.text.substring(was.start, was.start + was.length),
+              text.substring(now.start, now.start + now.length),
+              index - was.start,
+            );
+      }
+    }
+    return _moved(before.text, text, index);
+  }
+
+  /// Where the letter at [index] of [old] is in [now], if they differ in one
+  /// place.
+  static int _moved(String old, String now, int index) {
+    final shorter = min(old.length, now.length);
+    var same = 0;
+    while (same < shorter && old.codeUnitAt(same) == now.codeUnitAt(same)) {
+      same++;
+    }
+    if (index < same) return index;
+    var after = 0;
+    while (after < shorter - same &&
+        old.codeUnitAt(old.length - after - 1) ==
+            now.codeUnitAt(now.length - after - 1)) {
+      after++;
+    }
+    return index >= old.length - after ? index + now.length - old.length : same;
+  }
 
   /// Where the text at [offset] of [block] is in [text]; for a block with
   /// nothing to read, where the next one that has starts.

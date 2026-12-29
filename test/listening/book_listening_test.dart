@@ -236,6 +236,79 @@ void main() {
       listening.dispose();
     });
 
+    group('after an edit', () {
+      final edited = chapter(1, [
+        line('The opening'),
+        const ReaderSceneGap(),
+        line('Ones came in. Two went out.'),
+        line('Three stayed on.'),
+      ]);
+      String marked() {
+        final range = listening.words!.ranges.single;
+        final block = edited.blocks[range.block] as ReaderTextBlock;
+        return block.text.plain.substring(range.start, range.end);
+      }
+
+      tearDown(() => chapters['c1'] = first);
+      void edit() {
+        chapters['c1'] = edited;
+        listening.textChanged(edited);
+      }
+
+      test('paused, it still marks its own sentence and reads what is there '
+          'now', () async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 14)));
+        await settle();
+        listening.pause();
+        edit();
+        expect(marked(), 'Two went out.');
+        listening.resume();
+        await settle();
+        speech.speakNext();
+        await settle();
+        expect(speech.said.last, 'Three stayed on.');
+        expect(marked(), 'Three stayed on.');
+      });
+
+      test('it reads its sentence to the end, and the next as it is '
+          'now', () async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 14)));
+        await settle();
+        edit();
+        expect(listening.status, ListeningStatus.playing);
+        expect(marked(), 'Two went out.');
+        expect(speech.log.where((it) => it == 'stop'), isEmpty);
+        speech.speakNext();
+        await settle();
+        expect(listening.status, ListeningStatus.playing);
+        expect(speech.said.last, 'Three stayed on.');
+        expect(marked(), 'Three stayed on.');
+      });
+
+      test('the sentence that was edited is read again', () async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+        await settle();
+        listening.pause();
+        edit();
+        expect(marked(), 'Ones came in.');
+        listening.resume();
+        await settle();
+        expect(speech.said.last, 'Ones came in.');
+      });
+
+      test('more that is translated behind it interrupts nothing', () async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+        await settle();
+        listening.textChanged(
+          chapter(1, [...first.blocks, line('Four came late.')]),
+        );
+        speech.speakNext();
+        await settle();
+        expect(speech.said, ['One came in.', 'Two went out.']);
+        expect(speech.log.where((it) => it == 'stop'), isEmpty);
+      });
+    });
+
     test('goes back to where sentences read together began', () async {
       speech.together = true;
       unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));

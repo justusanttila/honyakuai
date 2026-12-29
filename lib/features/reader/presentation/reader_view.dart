@@ -524,6 +524,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       if (index >= 0) _layAgain(index);
       if (_searching) _search.setTexts();
     });
+    _listening?.textChanged(text);
   }
 
   /// Drops the pages of chapter [index], to be laid out again as it is now,
@@ -2239,6 +2240,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           Positioned.fill(
             child: MovableBar(
               place: _voiceBarPlace,
+              systemBottom: _SystemSwipeEdges.bottomOf(context),
               onMoved: (place) {
                 setState(() => _voiceBarPlace = place);
                 unawaited(

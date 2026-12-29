@@ -275,6 +275,64 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the phone’s own swipe from the bottom leaves the voice’s bar '
+      'where it is', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await startReading(tester);
+    await settle(tester);
+    await showBars(tester);
+    final bar = tester.getRect(find.byType(ListeningBar));
+    for (final up in [2.0, 36.0]) {
+      await tester.dragFrom(
+        Offset(bar.center.dx, bar.bottom - up),
+        const Offset(0, -200),
+      );
+      await settle(tester);
+      expect(tester.getRect(find.byType(ListeningBar)), bar);
+    }
+    // From its upper half it is still dragged.
+    await tester.dragFrom(
+      Offset(bar.center.dx, bar.top + 20),
+      const Offset(0, -200),
+    );
+    await settle(tester);
+    expect(
+      tester.getRect(find.byType(ListeningBar)).top,
+      lessThan(bar.top - 150),
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('an edit leaves the voice at its sentence', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await startReading(tester);
+    await settle(tester);
+    // The title, and the first paragraph.
+    speech.speakNext();
+    speech.speakNext();
+    await settle(tester);
+    expect(speech.said.last, startsWith('Paragraph 2 '));
+    await tester.tap(play);
+    await settle(tester);
+    await tester.runAsync(() async {
+      final [first, _] = await db.paragraphsDao.countsOf('book');
+      final rows = await db.paragraphsDao.rowsOf(first.chapterId);
+      await db.paragraphsDao.saveTranslations({
+        rows.first.id: 'A first paragraph with quite other words in it.',
+      });
+    });
+    await comeAlong(tester);
+    await tester.tap(play);
+    await settle(tester);
+    // Little of the second was heard, so it goes back to the one before.
+    expect(speech.said.last, startsWith('A first paragraph'));
+    await unmount(tester);
+  });
+
   testWidgets('paused on another page, its buttons go by that page', (
     tester,
   ) async {

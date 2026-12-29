@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:read_aloud/read_aloud.dart';
@@ -136,6 +137,9 @@ class BookListening extends ChangeNotifier {
   /// Where each sentence that was made lies, until the voice has read it.
   final _places = Map<SpokenSentence, _Spoken>.identity();
   _Spoken? _current;
+
+  /// The chapters whose text changed since the voice took it, by their keys.
+  final _changed = <String, ListeningText>{};
 
   /// Counts the starts and stops; whatever an earlier one still had going
   /// ends when it sees that it isn't the latest.
@@ -338,6 +342,46 @@ class BookListening extends ChangeNotifier {
     return null;
   }
 
+  /// The text of [chapter] is another one now, after an edit or a translation.
+  /// The voice stays with its sentence there. The one being heard is read to
+  /// its end, and what follows as it is now.
+  void textChanged(ReaderChapter chapter) {
+    if (!isOn) return;
+    final text = _changed[chapter.key] = ListeningText.of(chapter);
+    _held = _asNow(_held);
+    final marked = _marked;
+    if (marked == null || marked.text.chapter != chapter.key) return;
+    if (_status == ListeningStatus.paused && _isEdited(marked.text)) {
+      _waitAt(text, _asNow(marked)!.start);
+      return;
+    }
+    _current = _asNow(_current);
+    notifyListeners();
+  }
+
+  /// Whether what was read of [text] isn't in the chapter any more as it was.
+  /// More that is translated after it changes nothing before.
+  bool _isEdited(ListeningText text) =>
+      !(_changed[text.chapter]?.text.startsWith(text.text) ?? true);
+
+  /// [spoken] where it is in the chapter's text of now.
+  _Spoken? _asNow(_Spoken? spoken) {
+    final text = _changed[spoken?.text.chapter];
+    if (spoken == null || text == null || identical(text, spoken.text)) {
+      return spoken;
+    }
+    if (text.text.isEmpty) return spoken;
+    final start = text.sentenceHolding(
+      text.indexFrom(spoken.text, spoken.start),
+    );
+    return _Spoken(
+      text,
+      start,
+      max(text.endOf(start), text.indexFrom(spoken.text, spoken.end)),
+      spoken.length,
+    );
+  }
+
   static int _firstOf(ListeningText text) =>
       text.sentenceAfter(0) ?? text.text.length;
 
@@ -484,6 +528,7 @@ class BookListening extends ChangeNotifier {
   Future<ListeningText> _textOf(ReaderChapter listed) async {
     final chapter = await load(listed);
     if (chapter == null) throw StateError('the chapter could not be opened');
+    _changed.remove(listed.key);
     return ListeningText.of(chapter);
   }
 
@@ -528,7 +573,15 @@ class BookListening extends ChangeNotifier {
   }
 
   void _reached(SpokenSentence sentence) {
-    final reached = _places.remove(sentence);
+    final made = _places.remove(sentence);
+    final reached = _asNow(made);
+    if (made != null && _isEdited(made.text)) {
+      // It was made from the words of before.
+      _pausesAtStart
+          ? _waitAt(reached!.text, reached.start)
+          : _goTo(reached!.text, reached.start);
+      return;
+    }
     if (reached != null) {
       _current = reached;
       _reachedSince++;
@@ -799,6 +852,7 @@ class BookListening extends ChangeNotifier {
     _watch = null;
     _making?.cancel();
     _places.clear();
+    if (held == null) _changed.clear();
     _current = held;
     _startsIn = null;
     _pausesAtStart = false;

@@ -10,6 +10,7 @@ class MovableBar extends StatefulWidget {
     super.key,
     required this.place,
     required this.onMoved,
+    this.systemBottom = 0,
     this.top,
     this.bottom,
     this.voiceBar,
@@ -21,6 +22,11 @@ class MovableBar extends StatefulWidget {
 
   /// The bar was let go at a new place.
   final ValueChanged<double> onMoved;
+
+  /// How much of the screen's bottom the system's own swipes start in. One
+  /// from there goes home or brings up the navigation bar, and doesn't take
+  /// the voice's bar along. Taps there still work.
+  final double systemBottom;
 
   /// The bars at the edges of the screen, while they are shown.
   final Widget? top;
@@ -40,6 +46,9 @@ class _MovableBarState extends State<MovableBar> {
 
   /// Where the bar would be if the finger could take it anywhere.
   double _wanted = 0;
+
+  /// Whether the finger came down where the system's swipes start.
+  bool _isSystems = false;
 
   @override
   void didUpdateWidget(MovableBar old) {
@@ -83,7 +92,13 @@ class _MovableBarState extends State<MovableBar> {
           id: _Bar.voice,
           child: GestureDetector(
             key: _barKey,
+            onVerticalDragDown: (details) {
+              final box = context.findRenderObject()! as RenderBox;
+              final at = box.globalToLocal(details.globalPosition).dy;
+              _isSystems = at > box.size.height - widget.systemBottom;
+            },
             onVerticalDragStart: (_) {
+              if (_isSystems) return;
               // From where it is: the other bars may have moved it.
               final bar = _barKey.currentContext!.findRenderObject()!;
               _wanted = (bar as RenderBox)
@@ -93,8 +108,12 @@ class _MovableBarState extends State<MovableBar> {
                   )
                   .dy;
             },
-            onVerticalDragUpdate: (details) => _drag(details.delta.dy),
-            onVerticalDragEnd: (_) => widget.onMoved(_place),
+            onVerticalDragUpdate: (details) {
+              if (!_isSystems) _drag(details.delta.dy);
+            },
+            onVerticalDragEnd: (_) {
+              if (!_isSystems) widget.onMoved(_place);
+            },
             child: voiceBar,
           ),
         ),
