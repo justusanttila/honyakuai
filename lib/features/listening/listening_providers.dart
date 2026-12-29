@@ -76,14 +76,7 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
     SpeechVoice voice,
   ) => _set(
     state.copyWith(
-      online: {
-        ...state.online,
-        service: (
-          model: model,
-          voice: voice,
-          crowd: crowdFor(model.voices, voice.id),
-        ),
-      },
+      online: {...state.online, service: (model: model, voice: voice)},
     ),
   );
 

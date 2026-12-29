@@ -4,13 +4,8 @@ import 'package:read_aloud/read_aloud.dart';
 /// the same as the full one and is half the download.
 const deviceSpeechModel = SpeechModel.phononCompressed;
 
-/// A voice that a service makes, with what is needed to ask for it, and the
-/// others that read with it what several people say at once.
-typedef OnlineVoice = ({
-  OnlineSpeechModel model,
-  SpeechVoice voice,
-  List<String> crowd,
-});
+/// A voice that a service makes, with what is needed to ask for it.
+typedef OnlineVoice = ({OnlineSpeechModel model, SpeechVoice voice});
 
 /// Who reads, and how fast.
 class ListeningSettings {
@@ -62,14 +57,7 @@ class ListeningSettings {
               'name': final String name,
             })
               if (OnlineSpeechModel.fromJson(model) case final model?)
-                service: (
-                  model: model,
-                  voice: SpeechVoice(id, name),
-                  crowd: [
-                    if (saved[service.id] case {'crowd': final List crowd})
-                      ...crowd.whereType<String>(),
-                  ],
-                ),
+                service: (model: model, voice: SpeechVoice(id, name)),
       },
     );
   }
@@ -89,11 +77,6 @@ class ListeningSettings {
 
   /// The voice of [service], once one is chosen.
   OnlineVoice? get onlineVoice => online[service];
-
-  /// The voices that together read what several people say at once.
-  List<String> get crowd => service == null
-      ? crowdFor(deviceSpeechModel.voices, voice)
-      : onlineVoice?.crowd ?? const [];
 
   /// Whether the voice starts the sentence again after a pause, instead of
   /// going on in the middle of it.
@@ -162,13 +145,11 @@ class ListeningSettings {
       ],
     if (online.isNotEmpty)
       'online': {
-        for (final MapEntry(:key, value: (:model, :voice, :crowd))
-            in online.entries)
+        for (final MapEntry(:key, value: (:model, :voice)) in online.entries)
           key.id: {
             'model': model.toJson(),
             'voice': voice.id,
             'name': voice.name,
-            if (crowd.isNotEmpty) 'crowd': crowd,
           },
       },
   };

@@ -22,7 +22,6 @@ const _online = ListeningSettings(
     OnlineSpeechService.venice: (
       model: _model,
       voice: SpeechVoice('eve', 'Eve'),
-      crowd: ['ann', 'bob', 'cid'],
     ),
   },
 );
@@ -38,6 +37,9 @@ class _SlowEngine extends SpeechEngine {
   SpeechModel get model => deviceSpeechModel;
 
   @override
+  bool get variesByTake => true;
+
+  @override
   bool get stopsAtEllipsis => true;
 
   @override
@@ -49,6 +51,7 @@ class _SlowEngine extends SpeechEngine {
     required String voice,
     double speed = 1,
     int? steps,
+    int take = 0,
   }) async {
     _making++;
     if (_making > most) most = _making;
@@ -73,7 +76,6 @@ void main() {
       expect(back.onlineVoice!.model.id, 'maker/voice');
       expect(back.onlineVoice!.model.speeds, (min: 0.5, max: 2.0));
       expect(back.onlineVoice!.voice.name, 'Eve');
-      expect(back.crowd, ['ann', 'bob', 'cid']);
     });
 
     test('remember whether a pause goes back, which it does at first', () {
@@ -90,7 +92,6 @@ void main() {
     test('with a voice of Kokoro’s start with the first of now', () {
       final old = stored({'voice': 'bf_emma', 'asksAi': true});
       expect(old.voice, 'tilly');
-      expect(old.crowd, hasLength(3));
     });
 
     test('keep the favorites and the voices the user added', () {
@@ -101,7 +102,6 @@ void main() {
       expect(back.voice, 'own-1');
       expect(back.deviceVoices.last.name, 'Grandpa');
       expect(back.favorites, {'own-1', 'hugh'});
-      expect(back.crowd, hasLength(3));
 
       final without = stored(back.withoutOwn('own-1').toJson());
       expect(without.voice, 'tilly');

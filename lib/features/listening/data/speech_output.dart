@@ -145,7 +145,6 @@ class VoiceOutput implements SpeechOutput {
         ? settings.voice
         : settings.onlineVoice!.voice.id,
     speed: settings.speed,
-    crowd: settings.crowd,
     from: from,
   );
 
