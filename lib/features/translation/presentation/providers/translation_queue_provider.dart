@@ -178,6 +178,9 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
   }) async {
     final problem = await _bookProblem(bookId);
     if (problem != null) return (started: false, problem: problem);
+    final book = (await ref.read(databaseProvider).booksDao.getBook(bookId))!;
+    final path = ProjectLibrary.pathOf(book);
+    BookPaths.remember(path, book.id);
     if (ref.read(isTranslatingProvider)) {
       await add(
         bookId: bookId,
@@ -188,9 +191,6 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
       );
       return (started: false, problem: null);
     }
-    final book = (await ref.read(databaseProvider).booksDao.getBook(bookId))!;
-    final path = ProjectLibrary.pathOf(book);
-    BookPaths.remember(path, book.id);
     unawaited(
       ref
           .read(translationStateProvider.notifier)
@@ -315,6 +315,17 @@ class TranslationQueueController extends StateNotifier<TranslationQueueState> {
         .getBook(item.bookId))!;
     final path = ProjectLibrary.pathOf(book);
     BookPaths.remember(path, book.id);
+
+    // Removed while the book was looked up: there is no run to stop.
+    if (_skipping == item.id) {
+      _skipping = null;
+      return;
+    }
+    // A run started by hand meanwhile goes first.
+    if (ref.read(isTranslatingProvider)) {
+      _setItem(item.id, (i) => i.copyWith(status: QueueItemStatus.waiting));
+      return;
+    }
 
     final notifier = ref.read(translationStateProvider.notifier);
     await notifier.startTranslation(

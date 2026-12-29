@@ -10,6 +10,16 @@ class _SystemSwipeEdges extends StatelessWidget {
 
   final Widget child;
 
+  /// How much of the screen's bottom is the system's.
+  static double bottomOf(BuildContext context) {
+    final bottom = MediaQuery.systemGestureInsetsOf(context).bottom;
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android ||
+      TargetPlatform.iOS => math.max(bottom, _phoneBottom),
+      _ => bottom,
+    };
+  }
+
   /// How much of the bottom belongs to the system at the least on a phone.
   /// The system may report nothing there while its navigation bar is
   /// hidden, as it is in the reader, and a thumb often lands a little above
@@ -19,11 +29,7 @@ class _SystemSwipeEdges extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final insets = MediaQuery.systemGestureInsetsOf(context);
-    final bottom = switch (defaultTargetPlatform) {
-      TargetPlatform.android ||
-      TargetPlatform.iOS => math.max(insets.bottom, _phoneBottom),
-      _ => insets.bottom,
-    };
+    final bottom = bottomOf(context);
     // Always a stack, so the page view keeps its place when the insets
     // come or go.
     Widget strip() => GestureDetector(

@@ -5,13 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../reader/presentation/reader_settings.dart';
 import '../domain/book_listening.dart';
 import '../domain/listening_settings.dart';
+import '../domain/pronunciations.dart';
 import '../listening_providers.dart';
 import 'listening_bar.dart';
 import 'own_voice_dialog.dart';
+import 'pronunciations_screen.dart';
 import 'voice_menu.dart';
 import 'voice_tags.dart';
 
@@ -27,12 +30,14 @@ const _sample =
 class ListeningSheet extends ConsumerStatefulWidget {
   const ListeningSheet({
     super.key,
+    required this.bookId,
     required this.listening,
     required this.onToggle,
     required this.onPrevious,
     required this.onNext,
   });
 
+  final String bookId;
   final BookListening listening;
 
   /// The buttons of the bar, which also turn the reader's page.
@@ -160,6 +165,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         for (final tag in VoiceTag.values)
           (label: tag.label, group: tag.group, isOf: tag.isOf),
       ],
+      filter: ref.watch(voiceFilterProvider),
       favorites: (
         has: (voice) => settings.favorites.contains(voice.id),
         onChanged: (voice, favorite) => ref
@@ -182,6 +188,29 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     unawaited(_listening.endSample());
     action();
   };
+
+  Future<void> _showWords() async {
+    final words = await Pronunciations.ofBook(
+      ref.read(databaseProvider),
+      widget.bookId,
+    );
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            PronunciationsScreen(words: words, listening: _listening),
+      ),
+    );
+  }
+
+  Widget get _words => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: const Text('Pronunciations'),
+    subtitle: const Text('Names and words that you spelled out.'),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: _showWords,
+  );
 
   Widget _bar(ThemeData theme) => Padding(
     padding: EdgeInsets.fromLTRB(
@@ -346,6 +375,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         ..._speedSlider(settings, theme, quiet, chosen.model.speeds),
       ],
       _afterPause(settings),
+      _words,
       const SizedBox(height: 8),
       Row(
         children: [
@@ -623,6 +653,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         max: deviceSpeechModel.fastest,
       )),
       _afterPause(settings),
+      _words,
       const SizedBox(height: 8),
       Align(
         alignment: Alignment.centerLeft,

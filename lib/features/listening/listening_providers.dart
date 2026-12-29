@@ -13,6 +13,7 @@ import '../../services/app_logger.dart';
 import '../../services/background_work.dart';
 import 'data/speech_output.dart';
 import 'domain/listening_settings.dart';
+import 'presentation/voice_menu.dart' show VoiceFilter;
 
 /// The voice and speed, the same for every book. Kept on the device: another
 /// may be too slow for its own voices.
@@ -76,14 +77,7 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
     SpeechVoice voice,
   ) => _set(
     state.copyWith(
-      online: {
-        ...state.online,
-        service: (
-          model: model,
-          voice: voice,
-          crowd: crowdFor(model.voices, voice.id),
-        ),
-      },
+      online: {...state.online, service: (model: model, voice: voice)},
     ),
   );
 
@@ -101,6 +95,9 @@ final listeningSettingsProvider =
     NotifierProvider<ListeningSettingsNotifier, ListeningSettings>(
       ListeningSettingsNotifier.new,
     );
+
+/// What the list of voices is narrowed to, until the app is closed.
+final voiceFilterProvider = Provider((ref) => VoiceFilter());
 
 /// The downloaded voices, shared by the device's accounts and left out of
 /// backups: they can be downloaded again.

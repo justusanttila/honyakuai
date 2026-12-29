@@ -15,6 +15,9 @@ class FakeSpeech implements SpeechOutput {
   void Function(SpokenSentence)? _onStart;
   bool _allMade = false;
   Object? openError;
+
+  /// Holds up the loading of the voice until it is done.
+  Completer<void>? opening;
   Duration madeIn = const Duration(milliseconds: 500);
 
   /// How long each sentence takes.
@@ -23,6 +26,9 @@ class FakeSpeech implements SpeechOutput {
   /// Whether the sentences of a paragraph are read as one.
   bool together = false;
 
+  /// The words it was opened with.
+  Map<String, String> spellings = const {};
+
   /// What the voice has said, a sentence at a time.
   final said = <String>[];
 
@@ -30,8 +36,13 @@ class FakeSpeech implements SpeechOutput {
   double heard = 0;
 
   @override
-  Future<void> open(ListeningSettings settings) async {
+  Future<void> open(
+    ListeningSettings settings, {
+    Map<String, String> spellings = const {},
+  }) async {
     log.add('open');
+    this.spellings = spellings;
+    await opening?.future;
     if (openError case final error?) throw error;
   }
 
@@ -127,6 +138,9 @@ class FakeSpeech implements SpeechOutput {
     log.add('stop');
     if (_ended case final ended? when !ended.isCompleted) ended.complete();
   }
+
+  @override
+  Future<void> unload() async => log.add('unload');
 
   @override
   Future<void> close() async => log.add('close');

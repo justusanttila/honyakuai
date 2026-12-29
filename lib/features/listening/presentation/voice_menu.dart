@@ -3,6 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../settings/presentation/widgets/menu_search_field.dart';
 import '../../settings/presentation/widgets/menu_search_list.dart';
 
+/// The tags a [VoiceMenu] is narrowed to.
+class VoiceFilter {
+  /// The labels of those that are on.
+  final on = <String>{};
+  bool onlyFavorites = false;
+}
+
 /// A field that opens a long list with a search box on top, for the models
 /// and voices of a service: some have hundreds.
 class VoiceMenu<T> extends StatefulWidget {
@@ -16,6 +23,7 @@ class VoiceMenu<T> extends StatefulWidget {
     required this.titleOf,
     this.detailOf,
     this.tags = const [],
+    this.filter,
     this.favorites,
     required this.onChosen,
   });
@@ -40,6 +48,10 @@ class VoiceMenu<T> extends StatefulWidget {
   /// at a time.
   final List<({String label, int group, bool Function(T entry) isOf})> tags;
 
+  /// The tags that are on, kept by the caller for the next time the list
+  /// opens. Without it they are gone when the list closes.
+  final VoiceFilter? filter;
+
   /// Which entries come first, and what turns that on and off; null for a
   /// list without favorites.
   final ({
@@ -60,9 +72,9 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
   /// The field's width, for the menu's, as measured when it opened.
   double _width = 280;
 
-  /// The labels of the tags that are on, and whether only the favorites show.
-  final _on = <String>{};
-  bool _onlyFavorites = false;
+  VoiceFilter _own = VoiceFilter();
+
+  VoiceFilter get _filter => widget.filter ?? _own;
 
   /// The indexes of those that were favorites when the menu opened: they stay
   /// first, and the list still, while others are chosen.
@@ -76,9 +88,23 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
 
   String? _detail(T entry) => widget.detailOf?.call(entry);
 
+  /// The tags that tell some entries from the others. One that was left on in
+  /// another service's list does nothing where it isn't shown.
+  Iterable<({String label, int group, bool Function(T entry) isOf})>
+  get _shownTags => widget.tags.where(
+    (tag) => widget.entries.any(tag.isOf) && !widget.entries.every(tag.isOf),
+  );
+
+  bool get _hasFavorites =>
+      _first.isNotEmpty || widget.entries.any(_isFavorite);
+
   List<(int, T)> get _found {
     final query = _search.text.trim();
-    final tags = widget.tags.where((tag) => _on.contains(tag.label));
+    final onlyFavorites = _filter.onlyFavorites && _hasFavorites;
+    final tags = [
+      for (final tag in _shownTags)
+        if (_filter.on.contains(tag.label)) tag,
+    ];
     final found = [
       for (final (i, entry) in widget.entries.indexed)
         if (menuEntryMatches(
@@ -86,7 +112,7 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
               query,
             ) &&
             tags.every((tag) => tag.isOf(entry)) &&
-            (!_onlyFavorites || _isFavorite(entry) || _first.contains(i)))
+            (!onlyFavorites || _isFavorite(entry) || _first.contains(i)))
           (i, entry),
     ];
     return [
@@ -97,7 +123,6 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
 
   bool _isFavorite(T entry) => widget.favorites?.has(entry) ?? false;
 
-  /// The tags that tell some entries from the others.
   Widget _tags() {
     Widget chip(String label, bool on, ValueChanged<bool> onSelected) =>
         FilterChip(
@@ -108,29 +133,28 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           onSelected: (on) => setState(() => onSelected(on)),
         );
-    final shown = [
-      for (final tag in widget.tags)
-        if (widget.entries.any(tag.isOf) && !widget.entries.every(tag.isOf))
-          tag,
-    ];
-    final favorites = widget.entries.any(_isFavorite) || _onlyFavorites;
-    if (shown.isEmpty && !favorites) return const SizedBox.shrink();
+    final shown = _shownTags.toList();
+    if (shown.isEmpty && !_hasFavorites) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
       child: Wrap(
         spacing: 6,
         runSpacing: 6,
         children: [
-          if (favorites)
-            chip('Favorites', _onlyFavorites, (on) => _onlyFavorites = on),
+          if (_hasFavorites)
+            chip(
+              'Favorites',
+              _filter.onlyFavorites,
+              (on) => _filter.onlyFavorites = on,
+            ),
           for (final tag in shown)
-            chip(tag.label, _on.contains(tag.label), (on) {
-              _on.removeWhere(
+            chip(tag.label, _filter.on.contains(tag.label), (on) {
+              _filter.on.removeWhere(
                 (label) => widget.tags.any(
                   (other) => other.label == label && other.group == tag.group,
                 ),
               );
-              if (on) _on.add(tag.label);
+              if (on) _filter.on.add(tag.label);
             }),
         ],
       ),
@@ -155,13 +179,13 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
         if (!mounted) return;
         setState(() {
           _search.clear();
-          _on.clear();
-          _onlyFavorites = false;
+          _own = VoiceFilter();
         });
       },
       menuChildren: [
         MenuSearchList(
-          query: '${_search.text.trim()} $_on $_onlyFavorites',
+          query: _search.text.trim(),
+          filter: '${_filter.on} ${_filter.onlyFavorites}',
           selected: found.indexWhere((e) => e.$1 == widget.selected),
           search: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

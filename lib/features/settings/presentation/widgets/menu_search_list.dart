@@ -6,12 +6,15 @@ import 'package:material_ui/material_ui.dart';
 /// the entries scrolling under it.
 ///
 /// The list opens with the selected entry around the middle, so the ones
-/// near it show both ways. Typing a search starts the results from the top.
+/// near it show both ways, and goes back to it when the search is cleared or
+/// the entries are narrowed another way. Typing a search starts the results
+/// from the top.
 class MenuSearchList extends StatefulWidget {
   const MenuSearchList({
     super.key,
     required this.search,
     required this.query,
+    this.filter = '',
     required this.selected,
     required this.children,
   });
@@ -23,6 +26,9 @@ class MenuSearchList extends StatefulWidget {
 
   /// What is typed in [search].
   final String query;
+
+  /// What else narrows the entries.
+  final String filter;
 
   /// The index in [children] of the selected entry, or -1 to open at the
   /// top.
@@ -51,8 +57,12 @@ class _MenuSearchListState extends State<MenuSearchList> {
   @override
   void didUpdateWidget(MenuSearchList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.query != oldWidget.query && _scroll.hasClients) {
-      _scroll.jumpTo(0);
+    if (widget.query == oldWidget.query && widget.filter == oldWidget.filter) {
+      return;
+    }
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (widget.query.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showSelected());
     }
   }
 
@@ -63,6 +73,7 @@ class _MenuSearchListState extends State<MenuSearchList> {
   }
 
   void _showSelected() {
+    if (!mounted) return;
     final entry = _selectedKey.currentContext?.findRenderObject();
     if (entry == null || !_scroll.hasClients) return;
     // Only this list: Scrollable.ensureVisible would scroll the settings

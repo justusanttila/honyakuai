@@ -105,6 +105,13 @@ List<SyncedTable> honyakuSyncTables() => [
         '(SELECT uid FROM projects WHERE id = {row}.project_id) '
         "|| '/reading/' || lower({row}.word)",
   ),
+  // Those for every book.
+  const SyncedTable(
+    'common_readings',
+    columns: ['word', 'respelling', 'updated_at'],
+    scope: RowScope.fixed(libraryScope),
+    uidFrom: "'reading/' || lower({row}.word)",
+  ),
   // Shelves and what is on them belong to the library, like the series:
   // every device sees every shelf, whichever books it holds, so a shelf
   // can be the unit a device chooses to keep ("sync this shelf").

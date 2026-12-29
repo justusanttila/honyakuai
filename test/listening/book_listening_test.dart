@@ -96,6 +96,32 @@ void main() {
       listening.dispose();
     });
 
+    test('says a word as it is written out by then', () async {
+      var spellings = const {'One': 'wun'};
+      listening = BookListening(
+        output: speech,
+        book: () => ReaderBook(title: 'Book', chapters: [first, second]),
+        load: (listed) async => listed,
+        settings: () => settings,
+        spellings: () async => spellings,
+      );
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      expect(speech.spellings, {'One': 'wun'});
+
+      // Changed after a sample, the paused book goes on with it.
+      unawaited(listening.tryVoice('One.'));
+      await settle();
+      await listening.endSample();
+      spellings = const {'One': 'won'};
+      listening.again();
+      listening.resume();
+      await settle();
+      expect(speech.spellings, {'One': 'won'});
+      expect(speech.said.last, 'One came in.');
+      listening.dispose();
+    });
+
     test('waits for a chapter that is on its way', () async {
       var stored = ReaderBook(title: 'Book', chapters: [first]);
       var shown = stored;
@@ -236,6 +262,79 @@ void main() {
       listening.dispose();
     });
 
+    group('after an edit', () {
+      final edited = chapter(1, [
+        line('The opening'),
+        const ReaderSceneGap(),
+        line('Ones came in. Two went out.'),
+        line('Three stayed on.'),
+      ]);
+      String marked() {
+        final range = listening.words!.ranges.single;
+        final block = edited.blocks[range.block] as ReaderTextBlock;
+        return block.text.plain.substring(range.start, range.end);
+      }
+
+      tearDown(() => chapters['c1'] = first);
+      void edit() {
+        chapters['c1'] = edited;
+        listening.textChanged(edited);
+      }
+
+      test('paused, it still marks its own sentence and reads what is there '
+          'now', () async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 14)));
+        await settle();
+        listening.pause();
+        edit();
+        expect(marked(), 'Two went out.');
+        listening.resume();
+        await settle();
+        speech.speakNext();
+        await settle();
+        expect(speech.said.last, 'Three stayed on.');
+        expect(marked(), 'Three stayed on.');
+      });
+
+      test('it reads its sentence to the end, and the next as it is '
+          'now', () async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 14)));
+        await settle();
+        edit();
+        expect(listening.status, ListeningStatus.playing);
+        expect(marked(), 'Two went out.');
+        expect(speech.log.where((it) => it == 'stop'), isEmpty);
+        speech.speakNext();
+        await settle();
+        expect(listening.status, ListeningStatus.playing);
+        expect(speech.said.last, 'Three stayed on.');
+        expect(marked(), 'Three stayed on.');
+      });
+
+      test('the sentence that was edited is read again', () async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+        await settle();
+        listening.pause();
+        edit();
+        expect(marked(), 'Ones came in.');
+        listening.resume();
+        await settle();
+        expect(speech.said.last, 'Ones came in.');
+      });
+
+      test('more that is translated behind it interrupts nothing', () async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+        await settle();
+        listening.textChanged(
+          chapter(1, [...first.blocks, line('Four came late.')]),
+        );
+        speech.speakNext();
+        await settle();
+        expect(speech.said, ['One came in.', 'Two went out.']);
+        expect(speech.log.where((it) => it == 'stop'), isEmpty);
+      });
+    });
+
     test('goes back to where sentences read together began', () async {
       speech.together = true;
       unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
@@ -313,6 +412,100 @@ void main() {
       unawaited(listening.tryVoice('A bell rang.'));
       await settle();
       await listening.endSample();
+      expect(listening.isOn, isFalse);
+      listening.dispose();
+    });
+
+    test('a voice tried before the first word is there keeps the place, and '
+        'the buttons know it', () async {
+      final loading = speech.opening = Completer();
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      expect(listening.status, ListeningStatus.preparing);
+      expect(listening.words!.ranges.single, (block: 2, start: 0, end: 12));
+      listening.next();
+      expect(listening.words!.ranges.single.start, 13);
+      unawaited(listening.tryVoice('A bell rang.'));
+      loading.complete();
+      await settle();
+      expect(speech.said, ['A bell rang.']);
+      speech.speakNext();
+      await settle();
+      expect(listening.status, ListeningStatus.paused);
+      expect(listening.place, (chapter: 'c1', block: 2, offset: 13));
+      listening.dispose();
+    });
+
+    test('moved while a sample is paused, the book stays there', () async {
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      unawaited(listening.tryVoice('A bell rang.'));
+      await settle();
+      listening.pause();
+      await listening.waitAt((chapter: 'c1', block: 3, offset: 0));
+      expect(listening.isTrying, isFalse);
+      await listening.endSample();
+      expect(listening.status, ListeningStatus.paused);
+      expect(listening.place, (chapter: 'c1', block: 3, offset: 0));
+      listening.dispose();
+    });
+
+    /// Lets [time] go by, and what ends then come to its end.
+    Future<void> wait(WidgetTester tester, [Duration? time]) async {
+      await tester.pump(time);
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(settle);
+        await tester.pump();
+      }
+    }
+
+    testWidgets('the voices leave the memory when they are turned off', (
+      tester,
+    ) async {
+      unawaited(listening.start((chapter: 'c1', block: 0, offset: 0)));
+      await wait(tester, const Duration(hours: 1));
+      expect(speech.log, isNot(contains('unload')), reason: 'it reads');
+      unawaited(listening.stop());
+      await wait(tester);
+      expect(speech.log.last, 'unload');
+      await wait(tester, const Duration(hours: 1));
+      expect(speech.log.where((what) => what == 'unload'), hasLength(1));
+      listening.dispose();
+    });
+
+    testWidgets(
+      'paused for a minute, it frees the voices and keeps the place',
+      (tester) async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+        await wait(tester);
+        speech.speakNext();
+        speech.heard = 1;
+        final heard = speech.said.last;
+        listening.pause();
+        await wait(tester, const Duration(seconds: 59));
+        expect(speech.log, isNot(contains('unload')));
+        final marked = listening.words!.ranges;
+        await wait(tester, const Duration(seconds: 1));
+        expect(speech.log.last, 'unload');
+        expect(listening.status, ListeningStatus.paused);
+        expect(listening.words!.ranges, marked);
+
+        speech.log.clear();
+        listening.resume();
+        await wait(tester);
+        expect(speech.log, contains('open'));
+        expect(listening.status, ListeningStatus.playing);
+        expect(speech.said.last, anyOf(heard, 'One came in.'));
+        listening.dispose();
+      },
+    );
+
+    testWidgets('a voice that was only tried is freed too', (tester) async {
+      unawaited(listening.tryVoice('A sample.'));
+      await wait(tester);
+      listening.pause();
+      await wait(tester, const Duration(minutes: 1));
+      expect(speech.log.last, 'unload');
       expect(listening.isOn, isFalse);
       listening.dispose();
     });

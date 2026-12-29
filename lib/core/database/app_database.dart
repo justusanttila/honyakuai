@@ -27,6 +27,7 @@ import 'tables/glossary_table.dart';
 import 'tables/paragraphs_table.dart';
 import 'tables/projects_table.dart';
 import 'tables/shelves_table.dart';
+import 'tables/common_readings_table.dart';
 import 'tables/word_readings_table.dart';
 
 part 'app_database.g.dart';
@@ -50,6 +51,7 @@ part 'app_database_maintenance.dart';
     Shelves,
     ShelfSeries,
     WordReadingEntries,
+    CommonReadings,
   ],
   daos: [
     GlossaryDao,
@@ -77,7 +79,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.connect(super.connection) : super.connect();
 
   /// The version of the tables this build knows.
-  static const currentSchemaVersion = 34;
+  static const currentSchemaVersion = 35;
 
   @override
   int get schemaVersion => currentSchemaVersion;

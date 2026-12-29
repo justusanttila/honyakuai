@@ -96,7 +96,7 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  int start({int? into, int first = 1}) {
+  int start({int? into, int first = 1, bool quiet = false}) {
     return container
         .read(webNovelImportsProvider.notifier)
         .start(
@@ -108,6 +108,7 @@ void main() {
             onProgress: onProgress,
           ),
           projectId: into,
+          quiet: quiet,
         );
   }
 
@@ -407,5 +408,36 @@ void main() {
     await stopRunningWork(container);
     expect(job(first).stage, WebNovelImportStage.stopped);
     expect(job(second).stage, WebNovelImportStage.stopped);
+  });
+
+  group('a novel that is loading already', () {
+    Future<List<String>> titles() async => [
+      for (final book in await db.booksDao.getAllBooks())
+        for (final c in await db.chaptersDao.getChaptersByBook(book.id))
+          c.title,
+    ];
+
+    test('is not loaded a second time beside it', () async {
+      final page = slow['$base/2/'] = Completer();
+      final first = start();
+      await until(() => asked.contains('$base/2/'));
+      expect(start(), first);
+      page.complete();
+      await until(() => !job(first).running);
+      expect(await titles(), hasLength(2));
+      expect(container.read(webNovelImportsProvider), hasLength(1));
+    });
+
+    test('by itself is loaded further once that is done', () async {
+      final page = slow['$base/2/'] = Completer();
+      final quiet = start(quiet: true);
+      await until(() => asked.contains('$base/2/'));
+      final own = start();
+      expect(own, isNot(quiet));
+      page.complete();
+      await until(() => !job(own).running);
+      expect(await titles(), hasLength(2));
+      expect(container.read(webNovelImportsProvider).map((j) => j.id), [own]);
+    });
   });
 }

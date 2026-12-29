@@ -156,6 +156,9 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   final _ends = <int, Completer<WebNovelImport?>>{};
   var _nextId = 1;
 
+  /// The running imports the app started itself.
+  final _quiet = <int>{};
+
   WebNovelImport? byId(int id) =>
       state.where((job) => job.id == id).firstOrNull;
 
@@ -168,6 +171,11 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
   /// title when it has none and the app translates into English. A [quiet]
   /// import, one the app started itself, leaves the list when it ends and
   /// sends no notification.
+  ///
+  /// Two imports of one novel at once would each add the same chapters. So
+  /// while one runs, its id is returned instead. Only one that is being
+  /// stopped, or a [quiet] one, which loads no more than a few, is followed
+  /// by the new one.
   int start(
     String label,
     WebNovelImportStart run, {
@@ -178,7 +186,21 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     String? englishTitle,
     bool quiet = false,
   }) {
+    final target = WebNovelImport(id: 0, label: label).targetBookId;
+    final going = target == null
+        ? null
+        : state
+              .where((job) => job.running && job.targetBookId == target)
+              .lastOrNull;
+    final follows =
+        going != null &&
+        ((_cancels[going.id]?.isCancelled ?? false) ||
+            !quiet && _quiet.contains(going.id));
+    if (going != null && !follows) {
+      return going.id;
+    }
     final id = _nextId++;
+    if (quiet) _quiet.add(id);
     final cancel = SyosetuCancelToken();
     _cancels[id] = cancel;
     _ends[id] = Completer();
@@ -195,6 +217,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         readAsIs: readAsIs,
         englishTitle: englishTitle,
         quiet: quiet,
+        after: going == null ? null : ended(going.id),
       ),
     );
     return id;
@@ -264,6 +287,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     bool readAsIs = false,
     String? englishTitle,
     bool quiet = false,
+    Future<void>? after,
   }) async {
     _holdBackgroundWork(id);
     final arrivals = _Arrivals();
@@ -297,6 +321,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
     }
 
     try {
+      await after;
       final importer = await _ref.read(syosetuImporterFactoryProvider)();
       arrivals.importer = importer;
       importer
@@ -373,6 +398,7 @@ class WebNovelImports extends StateNotifier<List<WebNovelImport>> {
         _ref.read(bookStructureRevisionProvider.notifier).state++;
       }
       _cancels.remove(id);
+      _quiet.remove(id);
       BackgroundWork.instance.release(_workKey(id));
       _workKeys.remove(id);
       _ends.remove(id)?.complete(mounted ? byId(id) : null);

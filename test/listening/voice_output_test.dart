@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -21,10 +22,47 @@ const _online = ListeningSettings(
     OnlineSpeechService.venice: (
       model: _model,
       voice: SpeechVoice('eve', 'Eve'),
-      crowd: ['ann', 'bob', 'cid'],
     ),
   },
 );
+
+/// A voice on the device that is done with a sentence when the test says so.
+class _SlowEngine extends SpeechEngine {
+  final asked = <String, Completer<void>>{};
+  var _making = 0;
+  var most = 0;
+  var closed = false;
+
+  @override
+  SpeechModel get model => deviceSpeechModel;
+
+  @override
+  bool get variesByTake => true;
+
+  @override
+  bool get stopsAtEllipsis => true;
+
+  @override
+  bool fits(String text, {required String voice}) => true;
+
+  @override
+  Future<SpeechAudio?> speak(
+    String text, {
+    required String voice,
+    double speed = 1,
+    int? steps,
+    int take = 0,
+  }) async {
+    _making++;
+    if (_making > most) most = _making;
+    await (asked[text] = Completer()).future;
+    _making--;
+    return SpeechAudio(Float32List(2400), 24000);
+  }
+
+  @override
+  Future<void> close() async => closed = true;
+}
 
 void main() {
   group('the settings', () {
@@ -38,7 +76,6 @@ void main() {
       expect(back.onlineVoice!.model.id, 'maker/voice');
       expect(back.onlineVoice!.model.speeds, (min: 0.5, max: 2.0));
       expect(back.onlineVoice!.voice.name, 'Eve');
-      expect(back.crowd, ['ann', 'bob', 'cid']);
     });
 
     test('remember whether a pause goes back, which it does at first', () {
@@ -55,7 +92,6 @@ void main() {
     test('with a voice of Kokoro’s start with the first of now', () {
       final old = stored({'voice': 'bf_emma', 'asksAi': true});
       expect(old.voice, 'tilly');
-      expect(old.crowd, hasLength(3));
     });
 
     test('keep the favorites and the voices the user added', () {
@@ -66,7 +102,6 @@ void main() {
       expect(back.voice, 'own-1');
       expect(back.deviceVoices.last.name, 'Grandpa');
       expect(back.favorites, {'own-1', 'hugh'});
-      expect(back.crowd, hasLength(3));
 
       final without = stored(back.withoutOwn('own-1').toJson());
       expect(without.voice, 'tilly');
@@ -117,17 +152,24 @@ void main() {
     expect(await output.read(text, _online).length, 2);
     expect(asked, hasLength(2));
 
-    // What two people say at once is read by two others.
+    // A word written out another way is only new where it is said, and the
+    // sentences keep their places in the text.
+    await output.open(_online, spellings: {'two': 'too-oo'});
+    final spelled = await output.read(text, _online).toList();
+    expect(
+      text.substring(spelled.last.start, spelled.last.end),
+      'Two went out.',
+    );
+    expect(asked, hasLength(3));
+    expect(asked.last['input'], 'toooo went out.');
+    await output.open(_online);
+
+    // What two people say at once is asked for once, in the same voice.
     asked.clear();
     expect(await output.read('""Yes!"" they said.', _online).length, 2);
-    expect(
-      [for (final body in asked) (body['voice'], body['input'])],
-      unorderedEquals([
-        ('ann', '"Yes!"'),
-        ('bob', '"Yes!"'),
-        ('eve', 'they said.'),
-      ]),
-    );
+    expect([
+      for (final body in asked) (body['voice'], body['input']),
+    ], unorderedEquals([('eve', '"Yes!"'), ('eve', 'they said.')]));
     await output.close();
   });
 
@@ -146,5 +188,40 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('the device makes one sentence at a time, also after a skip', () async {
+    final engine = _SlowEngine();
+    final output = VoiceOutput(
+      store: () => throw StateError('the engine is the test\'s'),
+      apiKey: (_) async => null,
+      openEngine: () async => engine,
+    );
+    const settings = ListeningSettings();
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 5));
+
+    await output.open(settings);
+    final left = output.read('One came in.', settings).listen((_) {});
+    await settle();
+    unawaited(left.cancel());
+    await output.open(settings);
+    final next = output.read('Two went out.', settings).first;
+    await settle();
+    expect(engine.asked.keys, ['One came in.']);
+    engine.asked['One came in.']!.complete();
+    await settle();
+    engine.asked['Two went out.']!.complete();
+    await next;
+    expect(engine.most, 1);
+    await output.unload();
+    expect(engine.closed, isTrue);
+    // What it read lately needs no voice.
+    await output.open(settings);
+    await output.read('Two went out.', settings).first;
+    expect(engine.asked, hasLength(2));
+    engine.closed = false;
+    await output.close();
+    expect(engine.closed, isTrue);
   });
 }

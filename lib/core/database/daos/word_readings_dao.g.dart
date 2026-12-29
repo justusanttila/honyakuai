@@ -6,6 +6,7 @@ part of 'word_readings_dao.dart';
 mixin _$WordReadingsDaoMixin on DatabaseAccessor<AppDatabase> {
   $WordReadingEntriesTable get wordReadingEntries =>
       attachedDatabase.wordReadingEntries;
+  $CommonReadingsTable get commonReadings => attachedDatabase.commonReadings;
   WordReadingsDaoManager get managers => WordReadingsDaoManager(this);
 }
 
@@ -16,5 +17,10 @@ class WordReadingsDaoManager {
       $$WordReadingEntriesTableTableManager(
         _db.attachedDatabase,
         _db.wordReadingEntries,
+      );
+  $$CommonReadingsTableTableManager get commonReadings =>
+      $$CommonReadingsTableTableManager(
+        _db.attachedDatabase,
+        _db.commonReadings,
       );
 }

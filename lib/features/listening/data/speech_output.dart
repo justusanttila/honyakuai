@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:read_aloud/read_aloud.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -10,8 +11,12 @@ import 'phone_player.dart' show PhonePlayer;
 /// Makes a text into speech and plays it.
 abstract class SpeechOutput {
   /// Gets the voice of [settings] ready, which takes a few seconds the first
-  /// time when it is on the device.
-  Future<void> open(ListeningSettings settings);
+  /// time when it is on the device. It says the words in [spellings] as they
+  /// are written there.
+  Future<void> open(
+    ListeningSettings settings, {
+    Map<String, String> spellings = const {},
+  });
 
   /// The sentences of [text] from [from] on as they are made, in the voice
   /// last opened.
@@ -37,7 +42,11 @@ abstract class SpeechOutput {
   /// How much of the current sentence has been heard, from 0 to 1.
   double get heard;
 
-  /// Frees the memory the voices take. [open] loads them again.
+  /// Frees the memory the device's voices take, but keeps what they read
+  /// lately. [open] loads them again.
+  Future<void> unload();
+
+  /// Frees all the memory this takes. [open] loads the voices again.
   Future<void> close();
 }
 
@@ -53,6 +62,7 @@ class VoiceOutput implements SpeechOutput {
     required Future<ModelStore> Function() store,
     required this.apiKey,
     this.connect = OnlineSpeech.new,
+    @visibleForTesting this.openEngine,
   }) : _store = store;
 
   final Future<ModelStore> Function() _store;
@@ -68,26 +78,36 @@ class VoiceOutput implements SpeechOutput {
   })
   connect;
 
+  /// Tests put a voice of their own in the device's place.
+  final Future<SpeechEngine> Function()? openEngine;
+
   final _player = SpeechPlayer();
   final _memory = SpeechMemory();
-  Future<SpeechEngine>? _engine;
+
+  /// The voices on the device, and what asks them for one sentence at a time.
+  /// That stays the same for as long as they are loaded: after a skip, the
+  /// sentence left behind is still being made when the next one is wanted.
+  Future<({SpeechEngine engine, SpeechMaker maker})>? _engine;
   OnlineSpeech? _online;
   SpeechReader? _reader;
 
   @override
-  Future<void> open(ListeningSettings settings) async {
+  Future<void> open(
+    ListeningSettings settings, {
+    Map<String, String> spellings = const {},
+  }) async {
+    SpeechMaker spelled(SpeechMaker maker) =>
+        RespellingMaker(maker, Respellings(spellings));
     final service = settings.service;
     if (service == null) {
       _online?.close();
       _online = null;
       final opening = _engine ??= _open();
       try {
-        final engine = await opening;
+        final (engine: _, :maker) = await opening;
         // Closed again meanwhile.
         if (!identical(_engine, opening)) return;
-        _reader = SpeechReader(
-          _memory.over(engine, name: engine.model.id, oneAtATime: true),
-        );
+        _reader = SpeechReader(spelled(maker));
       } catch (_) {
         if (identical(_engine, opening)) _engine = null;
         rethrow;
@@ -112,13 +132,20 @@ class VoiceOutput implements SpeechOutput {
       online = _online = connect(service, model, apiKey: key);
     }
     _reader = SpeechReader(
-      _memory.over(online, name: '${service.id}/${model.id}'),
+      spelled(_memory.over(online, name: '${service.id}/${model.id}')),
       atOnce: 3,
     );
   }
 
-  Future<SpeechEngine> _open() async =>
-      SpeechEngine.open(deviceSpeechModel, await _store());
+  Future<({SpeechEngine engine, SpeechMaker maker})> _open() async {
+    final engine =
+        await (openEngine?.call() ??
+            SpeechEngine.open(deviceSpeechModel, await _store()));
+    return (
+      engine: engine,
+      maker: _memory.over(engine, name: engine.model.id, oneAtATime: true),
+    );
+  }
 
   @override
   Stream<SpokenSentence> read(
@@ -131,7 +158,6 @@ class VoiceOutput implements SpeechOutput {
         ? settings.voice
         : settings.onlineVoice!.voice.id,
     speed: settings.speed,
-    crowd: settings.crowd,
     from: from,
   );
 
@@ -167,6 +193,9 @@ class VoiceOutput implements SpeechOutput {
   double get heard => _player.heard;
 
   @override
+  Future<void> unload() => _closeEngine();
+
+  @override
   Future<void> close() async {
     _online?.close();
     _online = null;
@@ -179,7 +208,7 @@ class VoiceOutput implements SpeechOutput {
     _engine = null;
     if (engine == null) return;
     try {
-      final opened = await engine;
+      final opened = (await engine).engine;
       // Not from under the sentence it is making.
       await _memory.settle();
       await opened.close();

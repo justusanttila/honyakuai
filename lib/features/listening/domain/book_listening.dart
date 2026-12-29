@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:read_aloud/read_aloud.dart';
@@ -58,6 +59,7 @@ class BookListening extends ChangeNotifier {
     required this.book,
     required this.load,
     required this.settings,
+    this.spellings,
     this.onMoved,
     this.renew,
     this.waitForNext,
@@ -69,6 +71,9 @@ class BookListening extends ChangeNotifier {
   /// A chapter with its text, or null when it can't be read.
   final Future<ReaderChapter?> Function(ReaderChapter listed) load;
   final ListeningSettings Function() settings;
+
+  /// The words the user wrote out as they sound, looked up at every start.
+  final Future<Map<String, String>> Function()? spellings;
 
   /// Called several times a second while the voice speaks, as it moves on
   /// within a sentence.
@@ -136,6 +141,9 @@ class BookListening extends ChangeNotifier {
   /// Where each sentence that was made lies, until the voice has read it.
   final _places = Map<SpokenSentence, _Spoken>.identity();
   _Spoken? _current;
+
+  /// The chapters whose text changed since the voice took it, by their keys.
+  final _changed = <String, ListeningText>{};
 
   /// Counts the starts and stops; whatever an earlier one still had going
   /// ends when it sees that it isn't the latest.
@@ -219,9 +227,28 @@ class BookListening extends ChangeNotifier {
   Future<void> start(ListeningPlace from, {bool page = false}) {
     _current = null;
     _startsIn = from.chapter;
-    return _play(
-      (run) => _sentences(run, from.chapter, _from(from, page: page)),
-    );
+    final firstOf = _from(from, page: page);
+    final playing = _play((run) => _sentences(run, from.chapter, firstOf));
+    unawaited(_waitFor(_run, from.chapter, firstOf));
+    return playing;
+  }
+
+  /// Finds the sentence the voice of [run] begins with while it is still
+  /// made, so that the buttons and a voice tried meanwhile know the place.
+  Future<void> _waitFor(
+    int run,
+    String key,
+    int Function(ListeningText text) firstOf,
+  ) async {
+    try {
+      final first = await _find(key, firstOf);
+      if (run != _run || first == null || _current != null) return;
+      if (_status != ListeningStatus.preparing) return;
+      _current = first;
+      notifyListeners();
+    } catch (_) {
+      // The voice comes upon it too, and says so.
+    }
   }
 
   /// Paused, waits at [from] instead of where it was.
@@ -291,8 +318,13 @@ class BookListening extends ChangeNotifier {
   Future<void> _open(int run) async {
     _choose(settings());
     _loading = run;
+    _loaded = true;
+    _unloadLater();
     try {
-      await output.open(_chosen);
+      await output.open(
+        _chosen,
+        spellings: await spellings?.call() ?? const {},
+      );
     } finally {
       if (_loading == run) _loading = null;
     }
@@ -317,6 +349,46 @@ class BookListening extends ChangeNotifier {
       from = _firstOf;
     }
     return null;
+  }
+
+  /// The text of [chapter] is another one now, after an edit or a translation.
+  /// The voice stays with its sentence there. The one being heard is read to
+  /// its end, and what follows as it is now.
+  void textChanged(ReaderChapter chapter) {
+    if (!isOn) return;
+    final text = _changed[chapter.key] = ListeningText.of(chapter);
+    _held = _asNow(_held);
+    final marked = _marked;
+    if (marked == null || marked.text.chapter != chapter.key) return;
+    if (_status == ListeningStatus.paused && _isEdited(marked.text)) {
+      _waitAt(text, _asNow(marked)!.start);
+      return;
+    }
+    _current = _asNow(_current);
+    notifyListeners();
+  }
+
+  /// Whether what was read of [text] isn't in the chapter any more as it was.
+  /// More that is translated after it changes nothing before.
+  bool _isEdited(ListeningText text) =>
+      !(_changed[text.chapter]?.text.startsWith(text.text) ?? true);
+
+  /// [spoken] where it is in the chapter's text of now.
+  _Spoken? _asNow(_Spoken? spoken) {
+    final text = _changed[spoken?.text.chapter];
+    if (spoken == null || text == null || identical(text, spoken.text)) {
+      return spoken;
+    }
+    if (text.text.isEmpty) return spoken;
+    final start = text.sentenceHolding(
+      text.indexFrom(spoken.text, spoken.start),
+    );
+    return _Spoken(
+      text,
+      start,
+      max(text.endOf(start), text.indexFrom(spoken.text, spoken.end)),
+      spoken.length,
+    );
   }
 
   static int _firstOf(ListeningText text) =>
@@ -465,6 +537,7 @@ class BookListening extends ChangeNotifier {
   Future<ListeningText> _textOf(ReaderChapter listed) async {
     final chapter = await load(listed);
     if (chapter == null) throw StateError('the chapter could not be opened');
+    _changed.remove(listed.key);
     return ListeningText.of(chapter);
   }
 
@@ -509,7 +582,15 @@ class BookListening extends ChangeNotifier {
   }
 
   void _reached(SpokenSentence sentence) {
-    final reached = _places.remove(sentence);
+    final made = _places.remove(sentence);
+    final reached = _asNow(made);
+    if (made != null && _isEdited(made.text)) {
+      // It was made from the words of before.
+      _pausesAtStart
+          ? _waitAt(reached!.text, reached.start)
+          : _goTo(reached!.text, reached.start);
+      return;
+    }
     if (reached != null) {
       _current = reached;
       _reachedSince++;
@@ -665,8 +746,8 @@ class BookListening extends ChangeNotifier {
     _move(current.text, current.text.sentenceHolding(letter));
   }
 
-  /// Reads the sentence again, after a change of voice or speed. Paused, it
-  /// does so once it goes on.
+  /// Reads the sentence again, after a change of voice, speed or how a word
+  /// is said. Paused, it does so once it goes on.
   void again() {
     final current = _current;
     if (current == null || !isOn) return;
@@ -694,6 +775,9 @@ class BookListening extends ChangeNotifier {
     }
     _current = _sentenceOf(text, start);
     _remakes = true;
+    // The end of a sample doesn't lead back to where the book was before.
+    _tries = false;
+    _held = null;
     // While the voice still loads, it waits here once it has.
     if (_readying != _run) {
       _run++;
@@ -749,20 +833,69 @@ class BookListening extends ChangeNotifier {
     });
   }
 
-  /// Stops. The voices stay loaded for the next start.
+  /// Stops, and frees the memory the voices take.
   Future<void> stop() async {
     _run++;
     _end();
-    await _halt();
+    await _unload();
   }
 
-  /// Stops and frees the memory the voices take.
+  /// How long the voices stay loaded while nothing is read, also with the
+  /// app out of view. They take some hundred megabytes, and little time to
+  /// load.
+  static const _keptFor = Duration(minutes: 1);
+
+  Timer? _unloading;
+
+  /// Whether the voices were loaded and not let go of since.
+  bool _loaded = false;
+
+  @override
+  void notifyListeners() {
+    _unloadLater();
+    super.notifyListeners();
+  }
+
+  /// Whatever the user does starts the wait again.
+  void _unloadLater() {
+    _unloading?.cancel();
+    if (!_loaded || _disposed) return;
+    if (_rests) _unloading = Timer(_keptFor, () => unawaited(_unload()));
+  }
+
+  /// Whether nothing is read, or about to be.
+  bool get _rests =>
+      _status == ListeningStatus.off || _status == ListeningStatus.paused;
+
+  /// Frees the memory the voices take. A paused book keeps its place, and
+  /// loads them once it goes on.
+  Future<void> _unload() async {
+    if (!_loaded || !_rests) return _halt();
+    final run = ++_run;
+    _making?.cancel();
+    if (_tries) {
+      _end(goesBack: true);
+    } else if (_status == ListeningStatus.paused) {
+      _current = _marked;
+      _remakes = true;
+    }
+    await _halt();
+    // Started again meanwhile.
+    if (run != _run) return;
+    _loaded = false;
+    _unloading?.cancel();
+    await output.unload();
+  }
+
+  /// Stops and frees all the memory this takes.
   Future<void> release() async {
     if (isOn) {
       await stop();
     } else {
       await _halt();
     }
+    _loaded = false;
+    _unloading?.cancel();
     await output.close();
   }
 
@@ -777,6 +910,7 @@ class BookListening extends ChangeNotifier {
     _watch = null;
     _making?.cancel();
     _places.clear();
+    if (held == null) _changed.clear();
     _current = held;
     _startsIn = null;
     _pausesAtStart = false;
@@ -801,6 +935,7 @@ class BookListening extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _making?.cancel();
+    _unloading?.cancel();
     unawaited(release());
     super.dispose();
   }

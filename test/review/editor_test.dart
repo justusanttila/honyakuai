@@ -1184,6 +1184,71 @@ void main() {
         expect(results(backend)['c2'], contains('has approved'));
       });
 
+      test('and a reason to reject the other are known to a chat that closed '
+          'before the model answered', () async {
+        final first = QueueBackend([two(), say('Done.')]);
+        final chat = chatWith(first, []);
+        await chat.send('Make it Spanish.');
+        await chat.reject('c2', reason: 'too short');
+        final hold = first.hold = Completer<void>();
+        final approving = chat.approve('c1');
+        while (first.requests.length < 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+        final backend = QueueBackend([say('Ok.')]);
+        final again = chatWith(backend, []);
+        await again.load();
+        await again.send('Go on.');
+        expect(results(backend)['c1'], startsWith('Applied'));
+        expect(results(backend)['c2'], contains('too short'));
+        hold.complete();
+        await approving;
+      });
+
+      test('a rejection is known to a chat that closed before the model '
+          'answered', () async {
+        final first = QueueBackend([two(), say('Done.')]);
+        final chat = chatWith(first, []);
+        await chat.send('Make it Spanish.');
+        await chat.reject('c1', reason: 'too short');
+        final hold = first.hold = Completer<void>();
+        final rejecting = chat.reject('c2', reason: 'too long');
+        while (first.requests.length < 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+        final backend = QueueBackend([say('Ok.')]);
+        final again = chatWith(backend, []);
+        await again.load();
+        expect(again.pendingProposals, isEmpty);
+        await again.send('Go on.');
+        expect(results(backend)['c1'], contains('too short'));
+        expect(results(backend)['c2'], contains('too long'));
+        hold.complete();
+        await rejecting;
+      });
+
+      test('a long reason stays when the conversation is made shorter', () {
+        final reason = 'It should sound like something she would say. ' * 10;
+        final messages = [
+          mpa.ChatMessage.toolResult(
+            toolCallId: 'c0',
+            content: 'Chapter text. ' * 200,
+          ),
+          mpa.ChatMessage.toolResult(
+            toolCallId: 'c1',
+            content: '${ContextPruner.rejected} and said why: "$reason"',
+            isError: true,
+          ),
+        ];
+        final shed = ContextPruner.shedResults(
+          messages: messages,
+          limit: 10,
+          incoming: 0,
+        );
+        expect(shed.first.content, ContextPruner.shedNote);
+        expect(shed.last.content, contains(reason));
+      });
+
       test('counts when the message is sent right after the tap', () async {
         final backend = QueueBackend([two(), say('Ok.')]);
         final chat = chatWith(backend, []);

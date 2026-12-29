@@ -1,22 +1,27 @@
 import 'dart:async';
 
-import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/beta.dart';
 import 'package:honyakuai/core/platform/volume_keys.dart';
 import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/listening/data/phone_player.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
+import 'package:honyakuai/features/listening/presentation/listening_bar.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/queue_backend.dart';
 import '../helpers/texts.dart';
 import '../reader/reader_view_test.dart' show readerDatabase, showBars;
 import 'fake_speech.dart';
@@ -80,6 +85,7 @@ void main() {
     WidgetTester tester,
     AppDatabase db, {
     int missing = 0,
+    List<Override> extra = const [],
   }) async {
     tester.view.physicalSize = const Size(400, 640);
     tester.view.devicePixelRatio = 1;
@@ -94,6 +100,7 @@ void main() {
           speechOutputProvider.overrideWithValue(() => speech),
           voiceFilesProvider.overrideWith(() => _Files(missing)),
           onlineModelsProvider.overrideWith((ref, service) async => _models),
+          ...extra,
         ],
         child: MaterialApp(home: ReaderView.screen('book')),
       ),
@@ -181,9 +188,138 @@ void main() {
     await unmount(tester);
   });
 
-  /// How far down the screen the words that are marked lie.
-  Rect wordsAt(WidgetTester tester, int paragraph) =>
-      tester.getRect(onPage(paragraph));
+  testWidgets('a selected word is written out as it sounds, for its series', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    late int series;
+    await tester.runAsync(() async {
+      series = await db.projectsDao.createProject('Saga');
+      await db.booksDao.setProject('book', series);
+    });
+    final backend = QueueBackend(
+      [],
+      texts: ['{"spellings": ["oh-pen-ing", "ohp-ning"]}'],
+    );
+    await pump(
+      tester,
+      db,
+      extra: [
+        aiServiceProvider.overrideWith(
+          (ref) => AIService(
+            apiKey: 'k',
+            provider: AIProvider.openai,
+            model: 'm',
+            backend: backend,
+          ),
+        ),
+      ],
+    );
+    tester.view.physicalSize = const Size(700, 900);
+    await settle(tester);
+
+    Future<void> select() async {
+      final found = find.byWidgetPredicate(
+        (w) =>
+            w is RichText && w.text.toPlainText().startsWith('Paragraph 3 of'),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(found);
+      final caret = paragraph.getOffsetForCaret(
+        TextPosition(
+          offset: paragraph.text.toPlainText().indexOf('opening') + 3,
+        ),
+        Rect.zero,
+      );
+      await tester.longPressAt(
+        paragraph.localToGlobal(caret + const Offset(0, 6)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // Without the voice the menu has nothing of it.
+    await select();
+    expect(find.text('Copy'), findsOneWidget);
+    expect(find.text('Listen from here'), findsNothing);
+    expect(find.text('Pronunciation'), findsNothing);
+    await tester.tapAt(const Offset(350, 450));
+    await settle(tester);
+    await tester.tapAt(const Offset(350, 450));
+    await settle(tester);
+    await tester.tap(listen);
+    await settle(tester);
+
+    await select();
+    expect(find.text('Listen from here'), findsOneWidget);
+    await tester.tap(find.text('Pronunciation'));
+    await settle(tester);
+    expect(find.widgetWithText(TextField, 'opening'), findsOneWidget);
+    expect(backend.textRequests, isEmpty);
+
+    // Heard on its own and where it was read, before it is saved.
+    await tester.enterText(
+      find.byKey(const Key('pronunciation-sound')),
+      'oh-puh-ning',
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Hear it'));
+    await settle(tester);
+    expect(speech.said, ['ohpuhning.']);
+    speech.speakNext();
+    expect(speech.said.last, startsWith('Paragraph 3 of the ohpuhning, which'));
+
+    await tester.tap(find.text('Suggest spellings'));
+    await settle(tester);
+    speech.said.clear();
+    await tester.tap(find.text('ohp-ning'));
+    await settle(tester);
+    expect(speech.said, ['ohpning.']);
+
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.text('Sounds like'), findsNothing);
+    // The book waits where it was, and goes on with the new spelling.
+    speech.said.clear();
+    await tester.tap(play);
+    await settle(tester);
+    expect(speech.said, ['Opening']);
+    expect(speech.spellings, {'opening': 'ohp-ning'});
+
+    // The settings list it, to take it out again.
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+    await tester.scrollUntilVisible(
+      find.text('Pronunciations'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(SingleChildScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(find.text('Pronunciations'));
+    await settle(tester);
+    expect(find.text('This series'), findsOneWidget);
+    expect(find.text('All books'), findsNothing);
+    // Moved to every book from there.
+    await tester.tap(find.text('ohp-ning'));
+    await settle(tester);
+    await tester.tap(find.text('All books'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.text('This series'), findsNothing);
+    expect(find.text('All books'), findsOneWidget);
+    expect(speech.spellings, {'opening': 'ohp-ning'});
+    await tester.tap(find.text('ohp-ning'));
+    await settle(tester);
+    await tester.tap(find.text('Remove'));
+    await settle(tester);
+    expect(find.textContaining('says a name wrong'), findsOneWidget);
+    expect(speech.spellings, isEmpty);
+    await unmount(tester);
+  });
 
   testWidgets(
     'the headphones load the voice, which waits for its play button',
@@ -218,71 +354,122 @@ void main() {
     },
   );
 
-  testWidgets('the voice’s bar stays without the others, and the page '
-      'scrolls under it', (tester) async {
+  testWidgets('the voice’s bar is dragged up and down, and the page stays '
+      'still', (tester) async {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
     await pump(tester, db);
+    final title = find.byKey(const Key('reader-title-contents'));
+    final words = tester.getRect(onPage(1));
+    double top() => tester.getRect(find.byType(ListeningBar)).top;
+    void still(String when) =>
+        expect(tester.getRect(onPage(1)), words, reason: when);
+
     await startReading(tester);
     await settle(tester);
-    // The line being read isn't under the bar at the top.
-    final title = find.byKey(const Key('reader-title-contents'));
-    expect(
-      wordsAt(tester, 1).top,
-      greaterThan(tester.getRect(title).bottom),
-      reason: 'the page came down',
-    );
-    final withBars = tester.getRect(play).top;
+    still('with every bar');
+    final withBars = top();
     await showBars(tester);
     expect(listen, findsNothing);
-    expect(tester.getRect(play).top, greaterThan(withBars + 40));
+    still('with the voice’s bar alone');
+    final lowest = top();
+    expect(lowest, greaterThan(withBars + 40));
 
-    // Up by a drag, as far as the last line shows, and down again.
-    final before = wordsAt(tester, 1).top;
+    // Dragging the page doesn't move it, nor does the bar's own drag.
     await tester.drag(onPage(2), const Offset(0, -300));
     await settle(tester);
-    final up = before - wordsAt(tester, 1).top;
-    expect(up, inInclusiveRange(60, 140));
-    await tester.drag(onPage(2), const Offset(0, 300));
+    still('dragged');
+    await tester.drag(play, const Offset(0, -200));
     await settle(tester);
-    expect(wordsAt(tester, 1).top, before);
+    still('the bar dragged');
+    expect(top(), inInclusiveRange(lowest - 200, lowest - 170));
+    expect(find.byTooltip('Pause'), findsOneWidget, reason: 'a drag is no tap');
+    final left = top();
 
-    // Lines that come under the bar are moved up by themselves.
-    var last = 1;
-    while (onPage(last + 1).evaluate().isNotEmpty) {
-      last++;
-    }
-    for (var i = 0; i < last; i++) {
-      speech.speakNext();
-    }
+    // Where it was left the other bars don't reach it.
+    await showBars(tester);
+    expect(top(), left);
+    // All the way up it stays under the one at the top, and goes on up when
+    // that one leaves.
+    await tester.drag(play, const Offset(0, -900));
     await settle(tester);
-    expect(onPage(1), findsOneWidget, reason: 'the same page');
-    expect(before - wordsAt(tester, 1).top, up);
+    expect(top(), greaterThan(tester.getRect(title).bottom));
+    final under = top();
+    await showBars(tester);
+    expect(top(), lessThan(under));
+    still('at the top');
+
+    // The next time it is where it was left.
+    final kept = top();
+    await tester.tap(find.byTooltip('Stop reading aloud'));
+    await settle(tester);
+    expect(play, findsNothing);
+    await showBars(tester);
+    await tester.tap(listen);
+    await settle(tester);
+    await showBars(tester);
+    expect(top(), kept);
+    await tester.drag(play, const Offset(0, 900));
+    await settle(tester);
+    expect(top(), lowest);
     await unmount(tester);
   });
 
-  testWidgets('the wheel scrolls under the voice’s bar before it turns the '
-      'page', (tester) async {
+  testWidgets('the phone’s own swipe from the bottom leaves the voice’s bar '
+      'where it is', (tester) async {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
     await pump(tester, db);
     await startReading(tester);
     await settle(tester);
     await showBars(tester);
-    final before = wordsAt(tester, 1).top;
-    final mouse = TestPointer(1, PointerDeviceKind.mouse);
-    await tester.sendEventToBinding(mouse.hover(const Offset(200, 300)));
-    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 200)));
-    await comeAlong(tester);
-    expect(onPage(1), findsOneWidget);
-    expect(wordsAt(tester, 1).top, lessThan(before - 50));
-    // The time between two pushes is measured in real time.
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 260)),
+    final bar = tester.getRect(find.byType(ListeningBar));
+    for (final up in [2.0, 36.0]) {
+      await tester.dragFrom(
+        Offset(bar.center.dx, bar.bottom - up),
+        const Offset(0, -200),
+      );
+      await settle(tester);
+      expect(tester.getRect(find.byType(ListeningBar)), bar);
+    }
+    // From its upper half it is still dragged.
+    await tester.dragFrom(
+      Offset(bar.center.dx, bar.top + 20),
+      const Offset(0, -200),
     );
-    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 200)));
+    await settle(tester);
+    expect(
+      tester.getRect(find.byType(ListeningBar)).top,
+      lessThan(bar.top - 150),
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('an edit leaves the voice at its sentence', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await startReading(tester);
+    await settle(tester);
+    // The title, and the first paragraph.
+    speech.speakNext();
+    speech.speakNext();
+    await settle(tester);
+    expect(speech.said.last, startsWith('Paragraph 2 '));
+    await tester.tap(play);
+    await settle(tester);
+    await tester.runAsync(() async {
+      final [first, _] = await db.paragraphsDao.countsOf('book');
+      final rows = await db.paragraphsDao.rowsOf(first.chapterId);
+      await db.paragraphsDao.saveTranslations({
+        rows.first.id: 'A first paragraph with quite other words in it.',
+      });
+    });
     await comeAlong(tester);
-    expect(onPage(1), findsNothing);
+    await tester.tap(play);
+    await settle(tester);
+    // Little of the second was heard, so it goes back to the one before.
+    expect(speech.said.last, startsWith('A first paragraph'));
     await unmount(tester);
   });
 
@@ -642,6 +829,58 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the voice list opens at the voice in use, with the tags it was '
+      'left with', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    tester.view.physicalSize = const Size(400, 850);
+    await tester.tap(listen);
+    await settle(tester);
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+    final voices = find.byKey(const Key('listening-voice'));
+    final tilly = find.widgetWithText(MenuItemButton, 'Tilly, UK female');
+
+    void expectInView() {
+      final row = tester.getRect(tilly);
+      final list = tester.getRect(
+        find
+            .ancestor(of: tilly, matching: find.byType(SingleChildScrollView))
+            .first,
+      );
+      expect(row.top, greaterThanOrEqualTo(list.top));
+      expect(row.bottom, lessThanOrEqualTo(list.bottom));
+    }
+
+    Finder chip(String tag) => find.widgetWithText(FilterChip, tag);
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await settle(tester);
+    }
+
+    await tap(voices);
+    expectInView();
+    // Also once the list is narrowed, and all of it is back.
+    await tap(chip('Female'));
+    expectInView();
+    await tap(chip('Female'));
+    expectInView();
+
+    await tap(chip('Female'));
+    await tap(find.byTooltip('Close the list'));
+    // Another sheet, later.
+    Navigator.of(tester.element(voices)).pop();
+    await settle(tester);
+    await tap(find.byTooltip('Voice and speed'));
+    await tap(voices);
+    expect(tester.widget<FilterChip>(chip('Female')).selected, isTrue);
+    expect(find.textContaining(', US male'), findsNothing);
+    expectInView();
+    await tap(find.byTooltip('Close the list'));
+    await unmount(tester);
+  });
+
   testWidgets('with touch locked the volume buttons still set the volume '
       'while the voice reads', (tester) async {
     final db = (await tester.runAsync(readerDatabase))!;
@@ -857,6 +1096,41 @@ void main() {
       await settle(tester);
       expect(onPage(20), findsOneWidget);
       expect(find.text('Back to where the voice was'), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('it reads on, and paused there it leaves the memory after a '
+        'minute', (tester) async {
+      await start(tester);
+      show(tester, false);
+      await tester.pump(const Duration(minutes: 5));
+      expect(speech.log, isNot(contains('unload')));
+      Future<void> press(String button) =>
+          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            PhonePlayer.channel.name,
+            PhonePlayer.channel.codec.encodeMethodCall(MethodCall(button)),
+            (_) {},
+          );
+      Future<void> unseen() async {
+        for (var i = 0; i < 5; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.idle();
+        }
+      }
+
+      await press('pause');
+      await tester.pump(const Duration(minutes: 1));
+      await unseen();
+      expect(speech.log, contains('unload'));
+      speech.log.clear();
+      await press('play');
+      await unseen();
+      expect(speech.log, contains('open'));
+      show(tester, true);
+      await settle(tester);
+      expect(find.byTooltip('Pause'), findsOneWidget);
       await unmount(tester);
     });
 
