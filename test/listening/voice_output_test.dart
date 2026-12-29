@@ -152,6 +152,18 @@ void main() {
     expect(await output.read(text, _online).length, 2);
     expect(asked, hasLength(2));
 
+    // A word written out another way is only new where it is said, and the
+    // sentences keep their places in the text.
+    await output.open(_online, spellings: {'two': 'too-oo'});
+    final spelled = await output.read(text, _online).toList();
+    expect(
+      text.substring(spelled.last.start, spelled.last.end),
+      'Two went out.',
+    );
+    expect(asked, hasLength(3));
+    expect(asked.last['input'], 'toooo went out.');
+    await output.open(_online);
+
     // What two people say at once is asked for once, in the same voice.
     asked.clear();
     expect(await output.read('""Yes!"" they said.', _online).length, 2);

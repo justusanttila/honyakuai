@@ -1,14 +1,18 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/beta.dart';
 import 'package:honyakuai/core/platform/volume_keys.dart';
 import 'package:honyakuai/core/database/app_database.dart';
+import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/listening/data/phone_player.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
 import 'package:honyakuai/features/listening/presentation/listening_bar.dart';
@@ -17,6 +21,7 @@ import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/queue_backend.dart';
 import '../helpers/texts.dart';
 import '../reader/reader_view_test.dart' show readerDatabase, showBars;
 import 'fake_speech.dart';
@@ -80,6 +85,7 @@ void main() {
     WidgetTester tester,
     AppDatabase db, {
     int missing = 0,
+    List<Override> extra = const [],
   }) async {
     tester.view.physicalSize = const Size(400, 640);
     tester.view.devicePixelRatio = 1;
@@ -94,6 +100,7 @@ void main() {
           speechOutputProvider.overrideWithValue(() => speech),
           voiceFilesProvider.overrideWith(() => _Files(missing)),
           onlineModelsProvider.overrideWith((ref, service) async => _models),
+          ...extra,
         ],
         child: MaterialApp(home: ReaderView.screen('book')),
       ),
@@ -178,6 +185,127 @@ void main() {
     await settle(tester);
     expect(speech.said, ['Opening']);
     expect(speech.log, contains('read nadine 1.0'));
+    await unmount(tester);
+  });
+
+  testWidgets('a selected word is written out as it sounds, for its series', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    late int series;
+    await tester.runAsync(() async {
+      series = await db.projectsDao.createProject('Saga');
+      await db.booksDao.setProject('book', series);
+    });
+    final backend = QueueBackend(
+      [],
+      texts: ['{"spellings": ["oh-pen-ing", "ohp-ning"]}'],
+    );
+    await pump(
+      tester,
+      db,
+      extra: [
+        aiServiceProvider.overrideWith(
+          (ref) => AIService(
+            apiKey: 'k',
+            provider: AIProvider.openai,
+            model: 'm',
+            backend: backend,
+          ),
+        ),
+      ],
+    );
+    tester.view.physicalSize = const Size(700, 900);
+    await settle(tester);
+
+    Future<void> select() async {
+      final found = find.byWidgetPredicate(
+        (w) =>
+            w is RichText && w.text.toPlainText().startsWith('Paragraph 3 of'),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(found);
+      final caret = paragraph.getOffsetForCaret(
+        TextPosition(
+          offset: paragraph.text.toPlainText().indexOf('opening') + 3,
+        ),
+        Rect.zero,
+      );
+      await tester.longPressAt(
+        paragraph.localToGlobal(caret + const Offset(0, 6)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // Without the voice the menu has nothing of it.
+    await select();
+    expect(find.text('Copy'), findsOneWidget);
+    expect(find.text('Listen from here'), findsNothing);
+    expect(find.text('Pronunciation'), findsNothing);
+    await tester.tapAt(const Offset(350, 450));
+    await settle(tester);
+    await tester.tapAt(const Offset(350, 450));
+    await settle(tester);
+    await tester.tap(listen);
+    await settle(tester);
+
+    await select();
+    expect(find.text('Listen from here'), findsOneWidget);
+    await tester.tap(find.text('Pronunciation'));
+    await settle(tester);
+    expect(find.widgetWithText(TextField, 'opening'), findsOneWidget);
+    expect(backend.textRequests, isEmpty);
+
+    // Heard on its own and where it was read, before it is saved.
+    await tester.enterText(
+      find.byKey(const Key('pronunciation-sound')),
+      'oh-puh-ning',
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Hear it'));
+    await settle(tester);
+    expect(speech.said, ['ohpuhning.']);
+    speech.speakNext();
+    expect(speech.said.last, startsWith('Paragraph 3 of the ohpuhning, which'));
+
+    await tester.tap(find.text('Suggest spellings'));
+    await settle(tester);
+    speech.said.clear();
+    await tester.tap(find.text('ohp-ning'));
+    await settle(tester);
+    expect(speech.said, ['ohpning.']);
+
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.text('Sounds like'), findsNothing);
+    // The book waits where it was, and goes on with the new spelling.
+    speech.said.clear();
+    await tester.tap(play);
+    await settle(tester);
+    expect(speech.said, ['Opening']);
+    expect(speech.spellings, {'opening': 'ohp-ning'});
+
+    // The settings list it, to take it out again.
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+    await tester.scrollUntilVisible(
+      find.text('Pronunciations'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(SingleChildScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(find.text('Pronunciations'));
+    await settle(tester);
+    await tester.tap(find.text('ohp-ning'));
+    await settle(tester);
+    await tester.tap(find.text('Remove'));
+    await settle(tester);
+    expect(find.textContaining('says a name wrong'), findsOneWidget);
+    expect(speech.spellings, isEmpty);
     await unmount(tester);
   });
 

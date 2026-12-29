@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart'
     show RenderParagraph, RenderProxyBox, SelectionStatus;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:read_aloud/read_aloud.dart' show splitSentences;
 import 'package:super_sliver_list/super_sliver_list.dart';
 
 import '../../../core/platform/volume_keys.dart';
@@ -19,11 +20,13 @@ import '../../books/presentation/book_navigation.dart';
 import '../../listening/data/phone_player.dart';
 import '../../listening/domain/book_listening.dart';
 import '../../listening/domain/listening_text.dart';
+import '../../listening/domain/pronunciations.dart';
 import '../../listening/listening_beta.dart';
 import '../../listening/listening_providers.dart';
 import '../../listening/presentation/listening_bar.dart';
 import '../../listening/presentation/listening_sheet.dart';
 import '../../listening/presentation/movable_bar.dart';
+import '../../listening/presentation/pronunciation_dialog.dart';
 import '../../books/data/book_image_store.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/selected_place.dart';
@@ -2487,17 +2490,26 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           // What works on the translation is in the panel at the bottom.
           buttonItems: [
             ?own(ContextMenuButtonType.copy),
+            // Only while the voice is there, and then first: on a phone the
+            // menu has room for three.
+            if (_listening?.isOn ?? false)
+              if (_selectionStart() case final place?) ...[
+                item('Listen from here', () {
+                  setState(_clearSelection);
+                  unawaited(_listen(from: place));
+                }),
+                if (wordToSay(selected ?? '') case final word?)
+                  item('Pronunciation', () {
+                    final sentence = _sentenceAt(place);
+                    setState(_clearSelection);
+                    unawaited(_pronounce(word, sentence));
+                  }),
+              ],
             if (selected != null)
               item(
                 'Search the web',
                 () => searchTheWeb(this.context, selected),
               ),
-            if (_book case final book? when _canListen(book))
-              if (_selectionStart() case final place?)
-                item('Listen from here', () {
-                  setState(_clearSelection);
-                  unawaited(_listen(from: place));
-                }),
             ?own(ContextMenuButtonType.selectAll),
           ],
         );

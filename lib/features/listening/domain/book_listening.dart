@@ -59,6 +59,7 @@ class BookListening extends ChangeNotifier {
     required this.book,
     required this.load,
     required this.settings,
+    this.spellings,
     this.onMoved,
     this.renew,
     this.waitForNext,
@@ -70,6 +71,9 @@ class BookListening extends ChangeNotifier {
   /// A chapter with its text, or null when it can't be read.
   final Future<ReaderChapter?> Function(ReaderChapter listed) load;
   final ListeningSettings Function() settings;
+
+  /// The words the user wrote out as they sound, looked up at every start.
+  final Future<Map<String, String>> Function()? spellings;
 
   /// Called several times a second while the voice speaks, as it moves on
   /// within a sentence.
@@ -315,7 +319,10 @@ class BookListening extends ChangeNotifier {
     _choose(settings());
     _loading = run;
     try {
-      await output.open(_chosen);
+      await output.open(
+        _chosen,
+        spellings: await spellings?.call() ?? const {},
+      );
     } finally {
       if (_loading == run) _loading = null;
     }
@@ -737,8 +744,8 @@ class BookListening extends ChangeNotifier {
     _move(current.text, current.text.sentenceHolding(letter));
   }
 
-  /// Reads the sentence again, after a change of voice or speed. Paused, it
-  /// does so once it goes on.
+  /// Reads the sentence again, after a change of voice, speed or how a word
+  /// is said. Paused, it does so once it goes on.
   void again() {
     final current = _current;
     if (current == null || !isOn) return;

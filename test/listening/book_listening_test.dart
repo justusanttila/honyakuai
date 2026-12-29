@@ -96,6 +96,32 @@ void main() {
       listening.dispose();
     });
 
+    test('says a word as it is written out by then', () async {
+      var spellings = const {'One': 'wun'};
+      listening = BookListening(
+        output: speech,
+        book: () => ReaderBook(title: 'Book', chapters: [first, second]),
+        load: (listed) async => listed,
+        settings: () => settings,
+        spellings: () async => spellings,
+      );
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      expect(speech.spellings, {'One': 'wun'});
+
+      // Changed after a sample, the paused book goes on with it.
+      unawaited(listening.tryVoice('One.'));
+      await settle();
+      await listening.endSample();
+      spellings = const {'One': 'won'};
+      listening.again();
+      listening.resume();
+      await settle();
+      expect(speech.spellings, {'One': 'won'});
+      expect(speech.said.last, 'One came in.');
+      listening.dispose();
+    });
+
     test('waits for a chapter that is on its way', () async {
       var stored = ReaderBook(title: 'Book', chapters: [first]);
       var shown = stored;

@@ -26,6 +26,9 @@ class FakeSpeech implements SpeechOutput {
   /// Whether the sentences of a paragraph are read as one.
   bool together = false;
 
+  /// The words it was opened with.
+  Map<String, String> spellings = const {};
+
   /// What the voice has said, a sentence at a time.
   final said = <String>[];
 
@@ -33,8 +36,12 @@ class FakeSpeech implements SpeechOutput {
   double heard = 0;
 
   @override
-  Future<void> open(ListeningSettings settings) async {
+  Future<void> open(
+    ListeningSettings settings, {
+    Map<String, String> spellings = const {},
+  }) async {
     log.add('open');
+    this.spellings = spellings;
     await opening?.future;
     if (openError case final error?) throw error;
   }

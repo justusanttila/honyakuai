@@ -11,8 +11,12 @@ import 'phone_player.dart' show PhonePlayer;
 /// Makes a text into speech and plays it.
 abstract class SpeechOutput {
   /// Gets the voice of [settings] ready, which takes a few seconds the first
-  /// time when it is on the device.
-  Future<void> open(ListeningSettings settings);
+  /// time when it is on the device. It says the words in [spellings] as they
+  /// are written there.
+  Future<void> open(
+    ListeningSettings settings, {
+    Map<String, String> spellings = const {},
+  });
 
   /// The sentences of [text] from [from] on as they are made, in the voice
   /// last opened.
@@ -84,7 +88,12 @@ class VoiceOutput implements SpeechOutput {
   SpeechReader? _reader;
 
   @override
-  Future<void> open(ListeningSettings settings) async {
+  Future<void> open(
+    ListeningSettings settings, {
+    Map<String, String> spellings = const {},
+  }) async {
+    SpeechMaker spelled(SpeechMaker maker) =>
+        RespellingMaker(maker, Respellings(spellings));
     final service = settings.service;
     if (service == null) {
       _online?.close();
@@ -94,7 +103,7 @@ class VoiceOutput implements SpeechOutput {
         final (engine: _, :maker) = await opening;
         // Closed again meanwhile.
         if (!identical(_engine, opening)) return;
-        _reader = SpeechReader(maker);
+        _reader = SpeechReader(spelled(maker));
       } catch (_) {
         if (identical(_engine, opening)) _engine = null;
         rethrow;
@@ -119,7 +128,7 @@ class VoiceOutput implements SpeechOutput {
       online = _online = connect(service, model, apiKey: key);
     }
     _reader = SpeechReader(
-      _memory.over(online, name: '${service.id}/${model.id}'),
+      spelled(_memory.over(online, name: '${service.id}/${model.id}')),
       atOnce: 3,
     );
   }

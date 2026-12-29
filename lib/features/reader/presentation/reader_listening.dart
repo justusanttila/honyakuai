@@ -112,6 +112,7 @@ mixin _Listening on ConsumerState<ReaderView> {
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.75,
         child: ListeningSheet(
+          bookId: widget.bookId,
           listening: _voice,
           onToggle: _toggleVoice,
           onPrevious: () => _moveVoice(_voice.previous, fromPage: true),
@@ -123,11 +124,48 @@ mixin _Listening on ConsumerState<ReaderView> {
     await _listen(from: from);
   }
 
+  Future<Pronunciations?> get _pronunciations =>
+      Pronunciations.ofBook(ref.read(databaseProvider), widget.bookId);
+
+  /// Lets the user write out how [word], read in [sentence], sounds. To hear
+  /// it the voice has to be there, so without one the sheet comes first.
+  Future<void> _pronounce(String word, String? sentence) async {
+    final ready = await _voiceIsReady();
+    if (!mounted) return;
+    if (!ready) return _showListening();
+    final words = await _pronunciations;
+    if (!mounted) return;
+    if (words == null) {
+      Snacks.of(context).info('Add the book to a series first.');
+      return;
+    }
+    await PronunciationDialog.show(
+      context,
+      words: words,
+      listening: _voice,
+      word: word,
+      sentence: sentence,
+    );
+  }
+
+  /// The sentence that has [place].
+  String? _sentenceAt(ListeningPlace place) {
+    final chapter = _state._span?.text;
+    if (chapter == null || chapter.key != place.chapter) return null;
+    final block = chapter.blocks[place.block];
+    if (block is! ReaderTextBlock) return null;
+    final text = block.text.plain;
+    return splitSentences(
+      text,
+    ).where((sentence) => place.offset < sentence.end).firstOrNull?.of(text);
+  }
+
   BookListening get _voice => _listening ??= BookListening(
     output: ref.read(speechOutputProvider)(),
     book: () => _bookNow,
     load: _state._textForSearch,
     settings: () => ref.read(listeningSettingsProvider),
+    spellings: () async => (await _pronunciations)?.spellings ?? const {},
     onMoved: _followVoice,
     renew: _renewBook,
     waitForNext: _waitForNext,

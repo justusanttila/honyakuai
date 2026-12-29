@@ -89,7 +89,7 @@ lib/
 | `glossary_entries` | Term, preferred English, reading, gender, notes, aliases, `projectId` (null for the built-in honorifics every project uses). |
 | `bookmarks` | A paragraph marked in the reader, by its row, so it holds when the chapter is translated again. |
 | `summary_lines` | What happens in a chapter, a line on the paragraph it is about (schema 29). `outdated` marks one whose text was edited by hand since. |
-| `word_readings` | How a name is said aloud, one per word and series (schema 34): `symbols` for the voice, empty when the AI had no usable answer, and `respelling` when the user wrote it. Synced with the library. Not used since Phonon took Kokoro's place. |
+| `word_readings` | How a word the voice says wrong is said, one per word and series (schema 34): `respelling` is what the user wrote. `symbols` is left from an earlier voice and empty in new ones. Synced with the library. |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 | `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
@@ -885,6 +885,14 @@ While a voice is tried (`tryVoice`) the book waits, paused at its sentence
 book goes on (`_remakes`). `getReady` loads the voice and waits at a sentence
 without a sound. Paused, every way to another sentence only moves where it
 waits (`_waitAt`), and the device makes that sentence meanwhile (`_makeSoon`).
+
+Words the voice says wrong are written out by the user as they sound
+(`Pronunciations`, listening/domain/pronunciations.dart, over `word_readings`):
+in `PronunciationDialog`, from the menu on selected words while the voice is on, or from the list
+behind the Listen sheet, where the AI suggests spellings only when asked.
+`BookListening` looks them up at every start, and `VoiceOutput` puts them round
+the voice (`RespellingMaker`), so the book's text and the places in it stay as
+they are and a changed word is new audio.
 
 **Android's player.** While the book is read, `PhonePlayer`
 (listening/data/phone_player.dart) keeps Android's own player up to date:
