@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/presentation/app_snack_bar.dart';
 import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../reader/presentation/reader_settings.dart';
@@ -195,10 +194,6 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
       widget.bookId,
     );
     if (!mounted) return;
-    if (words == null) {
-      Snacks.of(context).info('Add the book to a series first.');
-      return;
-    }
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -211,7 +206,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
   Widget get _words => ListTile(
     contentPadding: EdgeInsets.zero,
     title: const Text('Pronunciations'),
-    subtitle: const Text('Names in this series that you spelled out.'),
+    subtitle: const Text('Names and words that you spelled out.'),
     trailing: const Icon(Icons.chevron_right),
     onTap: _showWords,
   );

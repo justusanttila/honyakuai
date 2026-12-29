@@ -5,14 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:read_aloud/read_aloud.dart';
 
-import '../../../core/database/app_database.dart';
 import '../../../core/providers/ai_service_provider.dart';
 import '../../../services/app_logger.dart';
 import '../domain/book_listening.dart';
 import '../domain/pronunciations.dart';
 
 /// Writes out how a word sounds, to have it said that way in the whole
-/// series. It can be heard before it is saved, and the AI suggests spellings
+/// series or in every book. It can be heard before it is saved, and the AI suggests spellings
 /// when it is asked to.
 class PronunciationDialog extends ConsumerStatefulWidget {
   const PronunciationDialog._({
@@ -27,7 +26,7 @@ class PronunciationDialog extends ConsumerStatefulWidget {
   final BookListening listening;
 
   /// What is changed, or null for a new word.
-  final WordReadingData? saved;
+  final Spelling? saved;
   final String? word;
 
   /// Where [word] was read, to hear it there too.
@@ -39,7 +38,7 @@ class PronunciationDialog extends ConsumerStatefulWidget {
     BuildContext context, {
     required Pronunciations words,
     required BookListening listening,
-    WordReadingData? saved,
+    Spelling? saved,
     String? word,
     String? sentence,
   }) async {
@@ -68,7 +67,12 @@ class _PronunciationDialogState extends ConsumerState<PronunciationDialog> {
   late final _word = TextEditingController(
     text: widget.saved?.word ?? widget.word,
   );
-  late final _sound = TextEditingController(text: widget.saved?.respelling);
+  late final _sound = TextEditingController(text: widget.saved?.written);
+
+  /// Whether it is saved for every book. The series is where a name belongs,
+  /// so that is what it starts with.
+  late bool _everywhere =
+      widget.saved?.everywhere ?? widget.words.projectId == null;
   final _asking = CancelToken();
   bool _isAsking = false;
   bool _saving = false;
@@ -160,8 +164,9 @@ class _PronunciationDialogState extends ConsumerState<PronunciationDialog> {
     }
   }
 
-  Future<void> _save() =>
-      _close(() => widget.words.save(_name, _sound.text.trim()));
+  Future<void> _save() => _close(
+    () => widget.words.save(_name, _sound.text.trim(), everywhere: _everywhere),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -251,13 +256,23 @@ class _PronunciationDialogState extends ConsumerState<PronunciationDialog> {
                     problem,
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
-                const SizedBox(height: 4),
-                Text(
-                  'Used in every book of this series.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                const SizedBox(height: 12),
+                if (widget.words.projectId == null)
+                  Text(
+                    'Saved for all books, as this one is in no series.',
+                    style: theme.textTheme.bodySmall,
+                  )
+                else
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('This series')),
+                      ButtonSegment(value: true, label: Text('All books')),
+                    ],
+                    selected: {_everywhere},
+                    onSelectionChanged: (chosen) =>
+                        setState(() => _everywhere = chosen.single),
                   ),
-                ),
               ],
             ),
           ),

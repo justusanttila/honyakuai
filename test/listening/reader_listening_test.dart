@@ -300,6 +300,18 @@ void main() {
     );
     await tester.tap(find.text('Pronunciations'));
     await settle(tester);
+    expect(find.text('This series'), findsOneWidget);
+    expect(find.text('All books'), findsNothing);
+    // Moved to every book from there.
+    await tester.tap(find.text('ohp-ning'));
+    await settle(tester);
+    await tester.tap(find.text('All books'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.text('This series'), findsNothing);
+    expect(find.text('All books'), findsOneWidget);
+    expect(speech.spellings, {'opening': 'ohp-ning'});
     await tester.tap(find.text('ohp-ning'));
     await settle(tester);
     await tester.tap(find.text('Remove'));

@@ -776,6 +776,56 @@ void main() {
     expect((await db.wordReadingsDao.ofSeries(1)).single.symbols, 'kˈAl');
   });
 
+  test('how a word is said in every book reaches the other device, once '
+      'when both have it', () async {
+    final a = await device('a');
+    final b = await device('b');
+    await a.db.wordReadingsDao.correctCommon('Lyra', 'lie-ra');
+    await b.db.wordReadingsDao.correctCommon('lyra', 'leer-a');
+    await b.db.wordReadingsDao.correctCommon('Kael', 'kale');
+    for (final d in [a, b, a]) {
+      await d.sync.sync([libraryScope]);
+    }
+    final onA = await a.db.wordReadingsDao.common();
+    expect([for (final r in onA) r.word.toLowerCase()], ['kael', 'lyra']);
+    expect(
+      [for (final r in await b.db.wordReadingsDao.common()) r.respelling],
+      [for (final r in onA) r.respelling],
+    );
+
+    await a.db.wordReadingsDao.removeCommon(onA.last.id);
+    await a.sync.sync([libraryScope]);
+    await b.sync.sync([libraryScope]);
+    expect((await b.db.wordReadingsDao.common()).single.word, 'Kael');
+  });
+
+  test('a database from version 34 can keep words for every book', () async {
+    final file = File('${tmp.path}/v34.sqlite');
+    final first = AppDatabase.connect(DatabaseConnection(NativeDatabase(file)));
+    await first.projectsDao.createProject('Saga');
+    await first.wordReadingsDao.correct(
+      1,
+      'Omui',
+      symbols: '',
+      respelling: 'oh-moo-ee',
+    );
+    await first.close();
+    final db = AppDatabase.connect(
+      DatabaseConnection(
+        NativeDatabase(
+          file,
+          setup: (raw) => raw.execute(
+            'DROP TABLE common_readings; PRAGMA user_version = 34;',
+          ),
+        ),
+      ),
+    );
+    addTearDown(db.close);
+    await db.wordReadingsDao.correctCommon('Lyra', 'lie-ra');
+    expect((await db.wordReadingsDao.common()).single.respelling, 'lie-ra');
+    expect((await db.wordReadingsDao.ofSeries(1)).single.word, 'Omui');
+  });
+
   test('shelves, what is on them and read as is reach the other device; '
       'a shelf made on both by the same name is one shelf', () async {
     final a = await device('a');

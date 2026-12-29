@@ -124,7 +124,7 @@ mixin _Listening on ConsumerState<ReaderView> {
     await _listen(from: from);
   }
 
-  Future<Pronunciations?> get _pronunciations =>
+  Future<Pronunciations> get _pronunciations =>
       Pronunciations.ofBook(ref.read(databaseProvider), widget.bookId);
 
   /// Lets the user write out how [word], read in [sentence], sounds. To hear
@@ -135,10 +135,6 @@ mixin _Listening on ConsumerState<ReaderView> {
     if (!ready) return _showListening();
     final words = await _pronunciations;
     if (!mounted) return;
-    if (words == null) {
-      Snacks.of(context).info('Add the book to a series first.');
-      return;
-    }
     await PronunciationDialog.show(
       context,
       words: words,
@@ -165,7 +161,7 @@ mixin _Listening on ConsumerState<ReaderView> {
     book: () => _bookNow,
     load: _state._textForSearch,
     settings: () => ref.read(listeningSettingsProvider),
-    spellings: () async => (await _pronunciations)?.spellings ?? const {},
+    spellings: () async => (await _pronunciations).spellings,
     onMoved: _followVoice,
     renew: _renewBook,
     waitForNext: _waitForNext,

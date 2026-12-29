@@ -369,6 +369,14 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
             .get();
         if (readings.isEmpty) await m.createTable(db.wordReadingEntries);
       }
+
+      if (from < 35 && to >= 35) {
+        // How words are said in every book.
+        final common = await db
+            .customSelect('PRAGMA table_info(common_readings)')
+            .get();
+        if (common.isEmpty) await m.createTable(db.commonReadings);
+      }
     },
   );
 }

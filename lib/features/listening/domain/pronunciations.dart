@@ -6,52 +6,99 @@ import '../../translation/domain/services/translation_engine.dart'
     show parseJsonAnswer;
 import '../../ai/domain/services/ai_service.dart';
 
-/// How some words of one series are said: names, mostly, that the voice reads
-/// wrong and the user wrote out as they sound.
+/// A word that the voice reads wrong, as the user wrote it out.
+class Spelling {
+  const Spelling(this.id, this.word, this.written, {required this.everywhere});
+
+  final int id;
+  final String word;
+  final String written;
+
+  /// Whether it is for every book, or for one series.
+  final bool everywhere;
+}
+
+/// How some words are said: names, mostly, that the voice reads wrong. Each
+/// is written out for one series or for every book, and what a series has of
+/// its own comes first.
 class Pronunciations {
   const Pronunciations(this.db, this.projectId);
 
-  /// Those of the series [bookId] is in, or null when it is in none.
-  static Future<Pronunciations?> ofBook(AppDatabase db, String bookId) async {
-    final projectId = (await db.booksDao.getBook(bookId))?.projectId;
-    return projectId == null ? null : Pronunciations(db, projectId);
-  }
+  /// Those for [bookId].
+  static Future<Pronunciations> ofBook(AppDatabase db, String bookId) async =>
+      Pronunciations(db, (await db.booksDao.getBook(bookId))?.projectId);
 
   final AppDatabase db;
-  final int projectId;
+
+  /// The series, or null for a book in none: it has only those for every
+  /// book.
+  final int? projectId;
 
   /// Each word with how it sounds, as the voice takes them.
   Future<Map<String, String>> get spellings async => {
-    for (final saved in _written(await db.wordReadingsDao.ofSeries(projectId)))
-      saved.word: saved.respelling!,
+    for (final saved in [...await _everywhere(), ...await _ofSeries()])
+      WordReadings.keyOf(saved.word): saved.written,
   };
 
-  Stream<List<WordReadingData>> watch() =>
-      db.wordReadingsDao.watchSeries(projectId).map(_written);
+  Future<List<Spelling>> _ofSeries() async => projectId == null
+      ? const []
+      : _inSeries(await db.wordReadingsDao.ofSeries(projectId!));
+
+  Future<List<Spelling>> _everywhere() async =>
+      _common(await db.wordReadingsDao.common());
+
+  Stream<List<Spelling>> watchSeries() => projectId == null
+      ? Stream.value(const [])
+      : db.wordReadingsDao.watchSeries(projectId!).map(_inSeries);
+
+  Stream<List<Spelling>> watchEverywhere() =>
+      db.wordReadingsDao.watchCommon().map(_common);
 
   /// Leaves out what an earlier build had the AI say of words, in signs that
   /// only its voice could read.
-  static List<WordReadingData> _written(List<WordReadingData> saved) => [
+  static List<Spelling> _inSeries(List<WordReadingData> saved) => [
     for (final word in saved)
-      if ((word.respelling ?? '').trim().isNotEmpty) word,
+      if (word.respelling case final written? when written.trim().isNotEmpty)
+        Spelling(word.id, word.word, written, everywhere: false),
   ];
 
-  Future<WordReadingData?> of(String word) async {
+  static List<Spelling> _common(List<CommonReadingData> saved) => [
+    for (final word in saved)
+      Spelling(word.id, word.word, word.respelling, everywhere: true),
+  ];
+
+  /// The one [word] is read by, if there is one.
+  Future<Spelling?> of(String word) async {
     final key = WordReadings.keyOf(word);
-    return _written(
-      await db.wordReadingsDao.ofSeries(projectId),
-    ).where((saved) => WordReadings.keyOf(saved.word) == key).firstOrNull;
+    return [
+      ...await _ofSeries(),
+      ...await _everywhere(),
+    ].where((saved) => WordReadings.keyOf(saved.word) == key).firstOrNull;
   }
 
-  Future<void> save(String word, String spelling) => db.wordReadingsDao.correct(
-    projectId,
-    word,
-    symbols: '',
-    respelling: spelling,
-  );
+  /// Saves [word] for this series, or [everywhere]. The series then has none
+  /// of its own, which would come first. The other way round the one for
+  /// every book stays, for the other books.
+  Future<void> save(String word, String written, {required bool everywhere}) =>
+      db.transaction(() async {
+        if (!everywhere) {
+          return db.wordReadingsDao.correct(
+            projectId!,
+            word,
+            symbols: '',
+            respelling: written,
+          );
+        }
+        await db.wordReadingsDao.correctCommon(word, written);
+        final key = WordReadings.keyOf(word);
+        for (final own in await _ofSeries()) {
+          if (WordReadings.keyOf(own.word) == key) await remove(own);
+        }
+      });
 
-  Future<void> remove(WordReadingData saved) =>
-      db.wordReadingsDao.remove(saved.id);
+  Future<void> remove(Spelling saved) => saved.everywhere
+      ? db.wordReadingsDao.removeCommon(saved.id)
+      : db.wordReadingsDao.remove(saved.id);
 
   /// Asks [ai] for a few ways to write out [word], the likeliest first.
   /// [sentence] is where it was read. The glossary's original and reading of
@@ -113,6 +160,7 @@ class Pronunciations {
 
   /// What the glossary has of [word], or of a longer name it is in.
   Future<String?> _original(String word) async {
+    if (projectId == null) return null;
     final key = WordReadings.keyOf(word);
     for (final entry in await db.glossaryDao.getProjectEntriesByPriority(
       projectId,
