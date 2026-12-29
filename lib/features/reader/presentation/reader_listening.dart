@@ -120,8 +120,10 @@ mixin _Listening on ConsumerState<ReaderView> {
     if (!mounted || ref.read(listeningSettingsProvider).service != null) return;
     // A book that a service was reading goes on in the new voice.
     if (_voice.isOn) return _voice.again();
-    unawaited(_listen(from: _listenFrom, plays: false));
+    _turnOn();
   }
+
+  void _turnOn() => unawaited(_listen(from: _listenFrom, plays: false));
 
   Future<void> _showListening({ListeningPlace? from}) async {
     _files ??= ref.listenManual(
@@ -130,7 +132,7 @@ mixin _Listening on ConsumerState<ReaderView> {
       fireImmediately: true,
     );
     _listenFrom = from;
-    final start = await showModalBottomSheet<bool>(
+    await showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -139,6 +141,7 @@ mixin _Listening on ConsumerState<ReaderView> {
         child: ListeningSheet(
           bookId: widget.bookId,
           listening: _voice,
+          onReady: _turnOn,
           onToggle: _toggleVoice,
           onPrevious: () => _moveVoice(_voice.previous, fromPage: true),
           onNext: () => _moveVoice(_voice.next, fromPage: true),
@@ -146,8 +149,6 @@ mixin _Listening on ConsumerState<ReaderView> {
       ),
     );
     _listenFrom = null;
-    if (start != true || !mounted) return;
-    await _listen(from: from);
   }
 
   Future<Pronunciations> get _pronunciations =>

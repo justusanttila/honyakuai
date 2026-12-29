@@ -208,7 +208,7 @@ void main() {
     await tester.tap(find.text('Venice'));
     await settle(tester);
     expect(find.textContaining('The text being read is sent'), findsOneWidget);
-    expect(find.text('Start listening'), findsNothing);
+    expect(play, findsNothing);
 
     await tester.enterText(find.byType(TextField), 'my key');
     await tester.tap(find.text('Save'));
@@ -216,6 +216,9 @@ void main() {
     const storage = FlutterSecureStorage();
     expect(await storage.readAll(), {'api_key.venice': 'my key'});
     expect(find.text('Kokoro'), findsOneWidget);
+    // With the key it has all it needs, and waits for its play button.
+    expect(play, findsWidgets);
+    expect(speech.said, isEmpty);
     expect(find.text('About \$0.05 for an hour of listening'), findsOneWidget);
 
     // A model with one pace has no speed to set.
@@ -227,7 +230,7 @@ void main() {
     expect(find.text('Speed: 1.0'), findsNothing);
     expect(find.text('Nadine'), findsOneWidget);
 
-    await tester.tap(find.text('Start listening'));
+    await tester.tap(play.last);
     await settle(tester);
     expect(speech.said, ['Opening']);
     expect(speech.log, contains('read nadine 1.0'));
@@ -744,7 +747,6 @@ void main() {
       of: find.byType(BottomSheet),
       matching: find.byTooltip(tooltip),
     );
-    expect(find.text('Start listening'), findsNothing);
     // The voice's bar is here too, and works without closing the sheet.
     await tester.tap(inSheet('Pause'));
     await settle(tester);
@@ -792,7 +794,7 @@ void main() {
     await settle(tester);
     await tester.tap(inSheet('Stop reading aloud'));
     await settle(tester);
-    expect(find.text('Start listening'), findsOneWidget);
+    expect(play, findsNothing);
     await unmount(tester);
   });
 
