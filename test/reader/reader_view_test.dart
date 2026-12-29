@@ -299,6 +299,40 @@ void main() {
     await unmount(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
+  testWidgets('two pages side by side are drawn as wide as they were measured, '
+      'so no line runs under the bottom', (tester) async {
+    final db = await tester.runAsync(() => readerDatabase(longer: 6));
+    addTearDown(db!.close);
+    await pump(tester, db, bars: false, size: const Size(1333, 800));
+
+    // Half a pixel decides where a line breaks only when a line fills the
+    // page exactly. The test font's letters are as wide as the font size,
+    // so these are the windows whose halves hold a whole number of them.
+    const settings = ReaderSettings();
+    for (var letters = 26; letters <= 36; letters++) {
+      final half = letters * settings.fontSize + 2 * settings.margin;
+      // Without the line between the pages, and with it.
+      for (final width in [half * 2, half * 2 + 1]) {
+        tester.view.physicalSize = Size(width, 800);
+        await tester.pumpAndSettle();
+        final fold = find.byKey(const Key('reader-fold'));
+        final bottom = tester.getRect(fold).bottom;
+        final texts = find.textContaining('of the opening', findRichText: true);
+        expect(texts, findsWidgets);
+        for (final text in texts.evaluate()) {
+          final box = text.renderObject! as RenderBox;
+          expect(
+            box.localToGlobal(Offset(0, box.size.height)).dy,
+            lessThanOrEqualTo(bottom),
+            reason: 'window $width wide',
+          );
+        }
+      }
+    }
+    expect(tester.takeException(), isNull);
+    await unmount(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets('a phone has no page arrows', (tester) async {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
