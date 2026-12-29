@@ -194,8 +194,13 @@ class ContextPruner {
     ];
   }
 
+  /// How the result of a change the user turned down starts. Their reason
+  /// follows, which the model can't read again anywhere, so it always stays.
+  static const rejected = 'The user rejected this change';
+
   static bool _isLongResult(mpa.ChatMessage m) =>
       m.toolCallId != null &&
+      !m.content.startsWith(rejected) &&
       estimateText(m.content) > 4 * estimateText(shedNote);
 
   static mpa.ChatMessage _resultWith(mpa.ChatMessage m, String content) =>

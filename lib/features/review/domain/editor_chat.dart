@@ -666,9 +666,9 @@ class EditorChat extends ChangeNotifier {
                 'apply it themselves, so propose it again only if it should '
                 'change.'
           : reason == null
-          ? 'The user rejected this change. Do not repeat it; ask what '
+          ? '${ContextPruner.rejected}. Do not repeat it; ask what '
                 'they want or propose something different.'
-          : 'The user rejected this change and said why: '
+          : '${ContextPruner.rejected} and said why: '
                 '"$reason". Take that into account; do not '
                 'repeat the change.',
     );
@@ -696,11 +696,15 @@ class EditorChat extends ChangeNotifier {
         : const <mpa.ToolCall>[];
     for (final call in calls) {
       if (answered.contains(call.id)) continue;
+      // One the user did decide on keeps its answer, a reason included.
+      final p = _proposals[call.id];
+      final rejected = p != null && p.approved == false && !p.skipped;
+      final decided = rejected || p?.result != null ? _answerTo(call, p) : null;
       _messages.add(
         mpa.ChatMessage.toolResult(
           toolCallId: call.id,
-          content: answer,
-          isError: true,
+          content: decided?.content ?? answer,
+          isError: decided?.isError ?? true,
         ),
       );
     }
@@ -831,11 +835,16 @@ class EditorChat extends ChangeNotifier {
   Future<void> _resume() async {
     final paused = _paused;
     if (paused == null) return;
+    // The model's answer can take minutes. If the app closes before it, the
+    // chat opened again still has what was decided, with the reasons. What
+    // is stored is taken now, while the proposals still count as waiting.
+    final stored = _store();
     _paused = null;
     busy = true;
     _holdWork();
     notifyListeners();
     await _applying;
+    await stored;
     final approved = <String>{};
     final rejected = <String, mpa.ToolResult>{};
     for (final call in paused.pendingApprovals) {
