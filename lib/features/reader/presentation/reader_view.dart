@@ -23,6 +23,7 @@ import '../../listening/listening_beta.dart';
 import '../../listening/listening_providers.dart';
 import '../../listening/presentation/listening_bar.dart';
 import '../../listening/presentation/listening_sheet.dart';
+import '../../listening/presentation/movable_bar.dart';
 import '../../books/data/book_image_store.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/selected_place.dart';
@@ -315,11 +316,11 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   final _panelBoxKey = GlobalKey();
   final _panelFocus = FocusNode(debugLabel: 'reader selection panel');
   final _searchBarKey = GlobalKey();
-  final _topBarKey = GlobalKey();
-  final _bottomBarKey = GlobalKey();
 
-  /// What [_liftForVoice] last went by.
-  Object? _voiceLift;
+  /// Where the voice's bar was left. Kept on the device, as screens differ.
+  static const _voiceBarKey = 'listening_bar_place';
+  late double _voiceBarPlace =
+      ref.read(sharedPreferencesProvider).getDouble(_voiceBarKey) ?? 0;
 
   @override
   void initState() {
@@ -1027,7 +1028,6 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     _clearSelection();
     _scrolled = false;
     if (_scrub == null) _turned = true;
-    if (_hasVoiceBar) _liftTo(0);
     // Turned a moment early, to where the sentence being read ends, the page
     // waits for the voice.
     if (index != _voiceGoal && !(_follows && _voiceIsHere)) _turnedByHand();
@@ -1207,7 +1207,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     if (!mounted) return;
     final covered = _covered();
     if (covered == null) return;
-    final (:shown, :top, :barTop, least: _, :most) = covered;
+    final (:shown, :top, :barTop, :most) = covered;
     // An edit can replace the selected words. There is nothing to bring into
     // view then, and the page stays where it was being read.
     if (_scrolled || (_picked != null && shown == null)) {
@@ -1244,39 +1244,13 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     );
   }
 
-  /// Moves the page when the words the voice is at would lie under its bar
-  /// or the others, and no further than that takes: up as far as it goes, so
-  /// that the voice can read to the end of the page. Otherwise it stays where
-  /// the reader left it.
-  void _liftForVoice() {
-    if (!mounted || _searching || _picked != null) return;
-    if (!_hasVoiceBar) return _liftTo(0);
-    final covered = _covered();
-    if (covered == null) return;
-    final (:shown, :top, :barTop, :least, :most) = covered;
-    var lift = _liftGoal.clamp(least, most);
-    if (shown != null) {
-      // Lifted this far the words start right under the top of the view.
-      final highest = (shown.top + least).clamp(least, most);
-      if (lift > highest) {
-        lift = highest;
-      } else if (shown.bottom + top - lift > barTop) {
-        lift = highest;
-      }
-    }
-    _liftTo(lift);
-  }
-
-  /// What the search bar, the panel or the voice's bar leaves of the page:
-  /// where the match, the selected text or the words being read are on it
-  /// (null when on another page), how far down the page starts, where the bar
-  /// does, and the least and the most the page can move up: with its start
-  /// right under the top bar, and with its end right over the other. Null
-  /// when nothing is over the page, or only a panel on its way out.
-  ({Rect? shown, double top, double barTop, double least, double most})?
-  _covered() {
+  /// What the search bar or the panel leaves of the page: where the match
+  /// or the selected text is on it (null when on another page), how far down
+  /// the page starts, where the bar does, and the most the page can move up:
+  /// with its end right over the bar. Null when nothing is over the page, or
+  /// only a panel on its way out.
+  ({Rect? shown, double top, double barTop, double most})? _covered() {
     final picked = _picked != null;
-    if (_hasVoiceBar) return _coveredByVoice();
     if (_panelLeaving || (!_searching && !picked)) return null;
     final area = _pageAreaKey.currentContext?.findRenderObject();
     final bar = (picked ? _panelBoxKey : _searchBarKey).currentContext
@@ -1305,61 +1279,22 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       shown: shown,
       top: top,
       barTop: barTop,
-      least: 0,
       most: math.max(0.0, area.size.height + top - barTop),
     );
   }
-
-  ({Rect? shown, double top, double barTop, double least, double most})?
-  _coveredByVoice() {
-    final area = _pageAreaKey.currentContext?.findRenderObject();
-    final reader = context.findRenderObject();
-    if (area is! RenderBox || reader is! RenderBox) return null;
-    Rect? shown;
-    if (_pagesOnScreen case (final chapter, final pages)?) {
-      final words = _spokenRanges(chapter);
-      for (final page in pages) {
-        final rect = _pageContents[page]?.rectOf(words, area);
-        if (rect != null) shown = shown?.expandToInclude(rect) ?? rect;
-      }
-    }
-    double heightOf(GlobalKey key) =>
-        switch (key.currentContext?.findRenderObject()) {
-          final RenderBox bar when bar.hasSize => bar.size.height,
-          _ => 0,
-        };
-    // Where the bar goes, not where it is on its way there.
-    final under = _chrome
-        ? heightOf(_bottomBarKey) + _overBottomBar
-        : _underVoiceBar;
-    final barTop = reader.size.height - under - ListeningBar.height;
-    final top = _pagePadding?.top ?? 0;
-    return (
-      shown: shown,
-      top: top,
-      barTop: barTop,
-      least: _chrome ? math.min(0.0, top - heightOf(_topBarKey)) : 0.0,
-      most: math.max(0.0, area.size.height + top - barTop),
-    );
-  }
-
-  /// The room between the voice's bar and what is under it: the other bar,
-  /// or the screen's edge.
-  static const _overBottomBar = 4.0;
-  double get _underVoiceBar => 8 + MediaQuery.paddingOf(context).bottom;
 
   /// Scrolls the page by [delta] while something covers part of it, to read
   /// what is under there or what was moved off the top.
   void _scrollPage(double delta) {
     final covered = _covered();
     if (covered == null) return;
-    final (:shown, :top, :barTop, :least, :most) = covered;
+    final (:shown, :top, :barTop, :most) = covered;
     // A selection near the end can be moved up a little further than that.
     final to = (_lift.value + delta).clamp(
-      math.min<double>(least, _lift.value),
+      math.min<double>(0, _lift.value),
       math.max<double>(most, _lift.value),
     );
-    _scrolled = _searching || _picked != null;
+    _scrolled = true;
     _liftGoal = to;
     _lift.value = to;
     // The menu by the words doesn't move along.
@@ -1379,25 +1314,11 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     if (covered == null || velocity.abs() < 100) return;
     _liftTo(
       (_lift.value - velocity * 0.15).clamp(
-        math.min<double>(covered.least, _lift.value),
+        math.min<double>(0, _lift.value),
         math.max<double>(covered.most, _lift.value),
       ),
       duration: const Duration(milliseconds: 350),
     );
-  }
-
-  /// Scrolls the page by [delta] of the mouse's wheel if the voice's bar is
-  /// over it and there is more to see that way. Otherwise the wheel turns it.
-  bool _wheelScrolls(double delta) {
-    if (!_hasVoiceBar || delta == 0) return false;
-    final covered = _covered();
-    if (covered == null) return false;
-    final room = delta > 0
-        ? covered.most - _liftGoal
-        : _liftGoal - covered.least;
-    if (room < 1) return false;
-    _scrollPage(delta);
-    return true;
   }
 
   /// The room kept between a match and the bar, which the handles of a
@@ -2140,15 +2061,11 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                 return;
               }
               final now = DateTime.now();
-              if (_wheelScrolls((e as PointerScrollEvent).scrollDelta.dy)) {
-                // The page turns with the next push, not at the end of this.
-                _lastWheel = now;
-                return;
-              }
               if (now.difference(_lastWheel) <
                   const Duration(milliseconds: 250)) {
                 return;
               }
+              e as PointerScrollEvent;
               final dy = e.scrollDelta.dy;
               final dx = e.scrollDelta.dx;
               final delta = dy.abs() >= dx.abs() ? dy : dx;
@@ -2202,22 +2119,6 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     final covered = _searching || _picked != null;
     if (covered) _liftSoon();
     final hasVoiceBar = _hasVoiceBar;
-    final scrolls = covered || hasVoiceBar;
-    final words = hasVoiceBar ? _wordsToMark : null;
-    final voiceLift = (
-      hasVoiceBar,
-      covered,
-      _chrome,
-      _generation,
-      _chapter,
-      _shownPage,
-      words?.chapter,
-      words?.ranges.firstOrNull,
-    );
-    if (voiceLift != _voiceLift) {
-      _voiceLift = voiceLift;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _liftForVoice());
-    }
     final edge = BorderSide(color: colors.muted.withValues(alpha: 0.35));
     Widget bar(Widget child, {required bool top}) => Material(
       color: colors.bar,
@@ -2258,10 +2159,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                   PointerDeviceKind.stylus,
                   PointerDeviceKind.trackpad,
                 },
-                onVerticalDragUpdate: scrolls
+                onVerticalDragUpdate: covered
                     ? (details) => _scrollPage(-details.delta.dy)
                     : null,
-                onVerticalDragEnd: scrolls
+                onVerticalDragEnd: covered
                     ? (details) =>
                           _letPageGo(details.velocity.pixelsPerSecond.dy)
                     : null,
@@ -2334,57 +2235,32 @@ class _ReaderViewState extends ConsumerState<ReaderView>
               ),
             ),
           ),
-        if (_chrome)
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: KeyedSubtree(key: _topBarKey, child: bar(topBar, top: true)),
-          ),
         if (_chrome || hasVoiceBar)
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (hasVoiceBar) ...[
-                  if (_voiceChip(colors) case final chip?)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: chip,
+          Positioned.fill(
+            child: MovableBar(
+              place: _voiceBarPlace,
+              onMoved: (place) {
+                setState(() => _voiceBarPlace = place);
+                unawaited(
+                  ref
+                      .read(sharedPreferencesProvider)
+                      .setDouble(_voiceBarKey, place),
+                );
+              },
+              top: _chrome ? bar(topBar, top: true) : null,
+              bottom: !hasVoiceBar
+                  ? bar(bottomBar, top: false)
+                  // The voice's bar goes out of its way, and back.
+                  : AnimatedSize(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
+                      alignment: Alignment.topCenter,
+                      child: _chrome
+                          ? bar(bottomBar, top: false)
+                          : const SizedBox(width: double.infinity),
                     ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: _voiceBar(colors),
-                  ),
-                ],
-                if (!hasVoiceBar)
-                  KeyedSubtree(
-                    key: _bottomBarKey,
-                    child: bar(bottomBar, top: false),
-                  )
-                else
-                  // The voice's bar goes up and down with the other one.
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOut,
-                    alignment: Alignment.topCenter,
-                    child: _chrome
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: _overBottomBar),
-                            child: KeyedSubtree(
-                              key: _bottomBarKey,
-                              child: bar(bottomBar, top: false),
-                            ),
-                          )
-                        : SizedBox(
-                            width: double.infinity,
-                            height: _underVoiceBar,
-                          ),
-                  ),
-              ],
+              voiceBar: hasVoiceBar ? _voiceBar(colors) : null,
+              chip: hasVoiceBar ? _voiceChip(colors) : null,
             ),
           ),
         // Says why the page doesn't answer, in the margin under the text.

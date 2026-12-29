@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -12,6 +11,7 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/listening/data/phone_player.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
+import 'package:honyakuai/features/listening/presentation/listening_bar.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
 import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
@@ -181,10 +181,6 @@ void main() {
     await unmount(tester);
   });
 
-  /// How far down the screen the words that are marked lie.
-  Rect wordsAt(WidgetTester tester, int paragraph) =>
-      tester.getRect(onPage(paragraph));
-
   testWidgets(
     'the headphones load the voice, which waits for its play button',
     (tester) async {
@@ -218,71 +214,64 @@ void main() {
     },
   );
 
-  testWidgets('the voice’s bar stays without the others, and the page '
-      'scrolls under it', (tester) async {
+  testWidgets('the voice’s bar is dragged up and down, and the page stays '
+      'still', (tester) async {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
     await pump(tester, db);
+    final title = find.byKey(const Key('reader-title-contents'));
+    final words = tester.getRect(onPage(1));
+    double top() => tester.getRect(find.byType(ListeningBar)).top;
+    void still(String when) =>
+        expect(tester.getRect(onPage(1)), words, reason: when);
+
     await startReading(tester);
     await settle(tester);
-    // The line being read isn't under the bar at the top.
-    final title = find.byKey(const Key('reader-title-contents'));
-    expect(
-      wordsAt(tester, 1).top,
-      greaterThan(tester.getRect(title).bottom),
-      reason: 'the page came down',
-    );
-    final withBars = tester.getRect(play).top;
+    still('with every bar');
+    final withBars = top();
     await showBars(tester);
     expect(listen, findsNothing);
-    expect(tester.getRect(play).top, greaterThan(withBars + 40));
+    still('with the voice’s bar alone');
+    final lowest = top();
+    expect(lowest, greaterThan(withBars + 40));
 
-    // Up by a drag, as far as the last line shows, and down again.
-    final before = wordsAt(tester, 1).top;
+    // Dragging the page doesn't move it, nor does the bar's own drag.
     await tester.drag(onPage(2), const Offset(0, -300));
     await settle(tester);
-    final up = before - wordsAt(tester, 1).top;
-    expect(up, inInclusiveRange(60, 140));
-    await tester.drag(onPage(2), const Offset(0, 300));
+    still('dragged');
+    await tester.drag(play, const Offset(0, -200));
     await settle(tester);
-    expect(wordsAt(tester, 1).top, before);
+    still('the bar dragged');
+    expect(top(), inInclusiveRange(lowest - 200, lowest - 170));
+    expect(find.byTooltip('Pause'), findsOneWidget, reason: 'a drag is no tap');
+    final left = top();
 
-    // Lines that come under the bar are moved up by themselves.
-    var last = 1;
-    while (onPage(last + 1).evaluate().isNotEmpty) {
-      last++;
-    }
-    for (var i = 0; i < last; i++) {
-      speech.speakNext();
-    }
+    // Where it was left the other bars don't reach it.
+    await showBars(tester);
+    expect(top(), left);
+    // All the way up it stays under the one at the top, and goes on up when
+    // that one leaves.
+    await tester.drag(play, const Offset(0, -900));
     await settle(tester);
-    expect(onPage(1), findsOneWidget, reason: 'the same page');
-    expect(before - wordsAt(tester, 1).top, up);
-    await unmount(tester);
-  });
+    expect(top(), greaterThan(tester.getRect(title).bottom));
+    final under = top();
+    await showBars(tester);
+    expect(top(), lessThan(under));
+    still('at the top');
 
-  testWidgets('the wheel scrolls under the voice’s bar before it turns the '
-      'page', (tester) async {
-    final db = (await tester.runAsync(readerDatabase))!;
-    addTearDown(db.close);
-    await pump(tester, db);
-    await startReading(tester);
+    // The next time it is where it was left.
+    final kept = top();
+    await tester.tap(find.byTooltip('Stop reading aloud'));
+    await settle(tester);
+    expect(play, findsNothing);
+    await showBars(tester);
+    await tester.tap(listen);
     await settle(tester);
     await showBars(tester);
-    final before = wordsAt(tester, 1).top;
-    final mouse = TestPointer(1, PointerDeviceKind.mouse);
-    await tester.sendEventToBinding(mouse.hover(const Offset(200, 300)));
-    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 200)));
-    await comeAlong(tester);
-    expect(onPage(1), findsOneWidget);
-    expect(wordsAt(tester, 1).top, lessThan(before - 50));
-    // The time between two pushes is measured in real time.
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 260)),
-    );
-    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 200)));
-    await comeAlong(tester);
-    expect(onPage(1), findsNothing);
+    expect(top(), kept);
+    await tester.drag(play, const Offset(0, 900));
+    await settle(tester);
+    expect(top(), lowest);
     await unmount(tester);
   });
 
