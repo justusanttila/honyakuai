@@ -87,6 +87,64 @@ abstract final class LanguageText {
     'み(?!たい|んな)|い(?!る|な|ま|わ)|っ(?!て|ぽ|ち)|か(?=な[いかけく]|れ|せ)',
   );
 
+  /// [text] with full-width letters, digits and marks as plain ones, since
+  /// 副委員長Ｂ and 副委員長B are one name. The length stays the same.
+  static String foldWidth(String text) {
+    // A paragraph is searched for every term of the glossary in turn, so the
+    // last one is kept.
+    if (identical(text, _lastText) || identical(text, _lastFolded)) {
+      return _lastFolded;
+    }
+    if (!text.contains(_fullWidth)) return text;
+    final folded = text.replaceAllMapped(
+      _fullWidth,
+      (m) => String.fromCharCode(m[0]!.codeUnitAt(0) - 0xfee0),
+    );
+    _lastText = text;
+    return _lastFolded = folded;
+  }
+
+  static final _fullWidth = RegExp('[\uff01-\uff5e]');
+  static String _lastText = '';
+  static String _lastFolded = '';
+
+  /// Letters that carry on the word before them: ー and the small kana.
+  static const _carriesOn = 'ーァィゥェォッャュョヮ';
+
+  /// Whether [text] uses [term] in a way worth telling the translator about.
+  ///
+  /// Looser than [containsTerm]: the glossary is a hint, so a term is found
+  /// inside a compound too (オーク in オークジェネラル, 討伐 in 大討伐). Only
+  /// katakana need care, as short words turn up inside unrelated ones (ティー
+  /// in パーティー, ゴブ in ゴブリン): there a term counts at the start of a
+  /// longer word from three letters, and at its end from four.
+  static bool hintsAtTerm(String text, String term) {
+    text = foldWidth(text);
+    term = foldWidth(term);
+    if (term.isEmpty) return false;
+    if (term.runes.any((r) => _japaneseScriptOf(r) != _JaScript.katakana)) {
+      return text.contains(term);
+    }
+    bool katakanaAt(int i) =>
+        i >= 0 &&
+        i < text.length &&
+        _japaneseScriptOf(text.codeUnitAt(i)) == _JaScript.katakana;
+    for (
+      var at = text.indexOf(term);
+      at >= 0;
+      at = text.indexOf(term, at + 1)
+    ) {
+      final end = at + term.length;
+      final before = katakanaAt(at - 1);
+      final after = katakanaAt(end);
+      if (after && _carriesOn.contains(text[end])) continue;
+      if (!before && !after) return true;
+      if (!before && term.length >= 3) return true;
+      if (!after && term.length >= 4) return true;
+    }
+    return false;
+  }
+
   /// Whether [term] appears in [text] as a word of its own in
   /// [language], not as part of a longer word.
   ///
@@ -101,8 +159,12 @@ abstract final class LanguageText {
   ///   after it (는, 이, 에게) are fine.
   /// - Other languages written without spaces (Chinese, Thai): anywhere.
   /// - Languages with spaces: a whole word, ignoring case.
+  ///
+  /// Full-width and plain letters count as the same ([foldWidth]).
   static bool containsTerm(LanguageProfile language, String text, String term) {
     if (term.isEmpty) return false;
+    text = foldWidth(text);
+    term = foldWidth(term);
     final script = language.script;
     if (script == WritingScript.japanese) return _containsJapanese(text, term);
     if (script.unspaced) return text.contains(term);
