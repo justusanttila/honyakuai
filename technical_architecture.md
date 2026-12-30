@@ -866,8 +866,8 @@ paragraphs ready to type in, saved with `replaceLines` against the text they
 were read from. It needs no model. Tapping a gray paragraph (or Translate in
 the selection panel) runs `translatePassagesAgain` on it.
 
-**Speaking** (`lib/features/dictation`) is in beta: only builds with the beta feature
-`dictation` have it (`dictationInBuild`).
+**Speaking** (`lib/features/dictation`) is in beta: only builds with
+the beta feature `dictation` have it (`dictationInBuild`).
 The `speech_input` package records and writes down English speech on the
 device, with a model of 141 MB (`dictationModel`) that is downloaded in
 Settings, App & Data (`DictationFilesNotifier`), into `dictation/` in the

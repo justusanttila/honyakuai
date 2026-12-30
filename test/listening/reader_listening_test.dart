@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/beta.dart';
 import 'package:honyakuai/core/platform/volume_keys.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
@@ -817,10 +818,11 @@ void main() {
     final ask = find.byKey(const Key('listening-ask'));
 
     setUp(() {
-      betaForTesting = {'listening', 'dictation'};
+      betaForTesting = {'dictation'};
       dictation = FakeDictation();
       backend = QueueBackend([mpa.ToolTurn(text: 'The narrator.')]);
     });
+    tearDown(() => betaForTesting = null);
 
     /// Until the speech model is out of the memory too.
     Future<void> leave(WidgetTester tester) async {
@@ -897,6 +899,26 @@ void main() {
       await tester.tap(play);
       await settle(tester);
       expect(speech.log.last, 'resume');
+      await leave(tester);
+    });
+
+    testWidgets('its answer is read aloud, until the reader speaks again', (
+      tester,
+    ) async {
+      await read(tester);
+      await tester.tap(ask);
+      await settle(tester);
+      await tester.tap(ask);
+      await settle(tester);
+      await settle(tester);
+      await tester.tap(find.text('Read aloud'));
+      await settle(tester);
+      expect(speech.said.last, 'The narrator.');
+
+      await tester.tap(find.byTooltip('Speak'));
+      await settle(tester);
+      expect(dictation.isOn, isTrue);
+      expect(speech.log.last, 'pause');
       await leave(tester);
     });
 
