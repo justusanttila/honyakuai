@@ -129,6 +129,7 @@ void main() {
       find.textContaining('Paragraph $paragraph of the opening');
   final listen = find.byKey(const Key('reader-listen'));
   final play = find.byKey(const Key('listening-play'));
+  final wayBack = find.byTooltip('Back to where the voice was');
 
   /// Loads the voice and has it read from the page shown.
   Future<void> startReading(WidgetTester tester) async {
@@ -607,7 +608,72 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('paused on another page, its buttons go by that page', (
+  testWidgets('its place stays marked while other pages are looked at', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+
+    /// The words marked on the page.
+    List<String> marked() => [
+      for (final element
+          in find
+              .byWidgetPredicate((w) => '${w.runtimeType}' == '_MatchMarks')
+              .evaluate())
+        if ((element.widget as dynamic).spoken case (
+          final int start,
+          final int end,
+        ))
+          tester
+              .widget<RichText>(
+                find.descendant(
+                  of: find.byWidget(element.widget),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .text
+              .toPlainText()
+              .substring(start, end),
+    ];
+    await tester.tap(listen);
+    await settle(tester);
+    await tester.tap(find.byTooltip('Next sentence'));
+    await comeAlong(tester);
+    final words = marked();
+    expect(words.single, startsWith('Paragraph 1 of'));
+    expect(wayBack, findsNothing);
+    final settings = tester.getCenter(find.byTooltip('Voice and speed'));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await comeAlong(tester);
+    expect(onPage(1), findsNothing);
+    expect(marked(), isEmpty);
+    Finder arrow(IconData icon) =>
+        find.descendant(of: wayBack, matching: find.byIcon(icon));
+    expect(arrow(Icons.arrow_back), findsOneWidget);
+    expect(tester.getCenter(find.byTooltip('Voice and speed')), settings);
+    await tester.tap(wayBack);
+    await comeAlong(tester);
+    expect(marked(), words);
+    expect(wayBack, findsNothing);
+
+    // Play on another page moves it there.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await comeAlong(tester);
+    await tester.tap(play);
+    await comeAlong(tester);
+    expect(marked().single, startsWith(speech.said.single.substring(0, 24)));
+    await tester.tap(play);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await comeAlong(tester);
+    expect(onPage(1), findsOneWidget);
+    expect(marked(), isEmpty);
+    expect(arrow(Icons.arrow_forward), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('paused on another page, its buttons go from its own place', (
     tester,
   ) async {
     final db = (await tester.runAsync(readerDatabase))!;
@@ -620,14 +686,11 @@ void main() {
     expect(onPage(1), findsNothing);
     await tester.tap(find.byTooltip('Next sentence'));
     await comeAlong(tester);
-    expect(onPage(1), findsNothing);
-    expect(find.text('Back to where the voice was'), findsNothing);
+    expect(onPage(1), findsOneWidget);
+    expect(wayBack, findsNothing);
     await tester.tap(play);
     await settle(tester);
-    expect(
-      find.textContaining(speech.said.single.substring(0, 24)),
-      findsOneWidget,
-    );
+    expect(speech.said.single, startsWith('Paragraph 1 of'));
     await unmount(tester);
   });
 
@@ -694,7 +757,7 @@ void main() {
     await speakTo(turned);
     expect(onPage(turned), findsOneWidget);
     expect(onPage(1), findsNothing);
-    expect(find.text('Back to where the voice was'), findsNothing);
+    expect(wayBack, findsNothing);
 
     // Turned back by hand, it is quiet until it is let go on, and then
     // reads from the top of the page shown.
@@ -704,11 +767,11 @@ void main() {
     expect(onPage(1), findsOneWidget);
     expect(speech.log.last, 'pause');
     expect(speech.said, isEmpty);
-    expect(find.text('Back to where the voice was'), findsOneWidget);
+    expect(wayBack, findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await settle(tester);
     expect(speech.said, ['Opening']);
-    expect(find.text('Back to where the voice was'), findsNothing);
+    expect(wayBack, findsNothing);
 
     await unmount(tester);
     expect(speech.log.last, 'close');
@@ -736,7 +799,7 @@ void main() {
     expect(onPage(1), findsNothing);
     expect(onPage(last + 1), findsOneWidget);
     expect(speech.said, hasLength(last + 1), reason: 'it did not start again');
-    expect(find.text('Back to where the voice was'), findsNothing);
+    expect(wayBack, findsNothing);
     await unmount(tester);
   });
 
@@ -753,8 +816,8 @@ void main() {
     await comeAlong(tester);
     // Nothing is read until it is let go on, and there is a way back.
     expect(speech.said, ['Opening']);
-    expect(find.text('Back to where the voice was'), findsOneWidget);
-    await tester.tap(find.text('Back to where the voice was'));
+    expect(wayBack, findsOneWidget);
+    await tester.tap(wayBack);
     await comeAlong(tester);
     expect(onPage(1), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
@@ -773,7 +836,7 @@ void main() {
       find.textContaining(speech.said.last.substring(0, 24)),
       findsOneWidget,
     );
-    expect(find.text('Back to where the voice was'), findsNothing);
+    expect(wayBack, findsNothing);
 
     // Turned back to where it was paused, it goes on mid-sentence.
     await tester.tap(find.byTooltip('Pause'));
@@ -1466,7 +1529,7 @@ void main() {
       show(tester, true);
       await settle(tester);
       expect(onPage(20), findsOneWidget);
-      expect(find.text('Back to where the voice was'), findsNothing);
+      expect(wayBack, findsNothing);
       await unmount(tester);
     });
 

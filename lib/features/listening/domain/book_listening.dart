@@ -252,10 +252,6 @@ class BookListening extends ChangeNotifier {
     }
   }
 
-  /// Paused, waits at [from] instead of where it was.
-  Future<void> waitAt(ListeningPlace from, {bool page = false}) =>
-      _waitIn(from.chapter, _from(from, page: page));
-
   static int Function(ListeningText) _from(
     ListeningPlace from, {
     required bool page,

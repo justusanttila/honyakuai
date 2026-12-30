@@ -18,6 +18,7 @@ class ListeningBar extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     required this.onSettings,
+    this.wayBack,
     this.microphone,
   });
 
@@ -28,6 +29,10 @@ class ListeningBar extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback onSettings;
 
+  /// The arrow to the page the voice is on, while another one is shown:
+  /// whether that page is before the one shown, and what takes it there.
+  final ({bool isBefore, VoidCallback onPressed})? wayBack;
+
   /// The button that asks about the page aloud, where there is one.
   final Widget? microphone;
 
@@ -35,27 +40,36 @@ class ListeningBar extends StatelessWidget {
   /// under it.
   static const height = 84.0;
 
-  /// Just the room its buttons need, so that it covers little of the page.
-  static const _maxWidth = 300.0;
-
-  /// The same with [microphone], which stands on one side only: the play
-  /// button keeps the middle.
-  static const _wideWidth = 344.0;
+  /// Just the room its buttons need, three on each side of the play button,
+  /// so that it covers little of the page.
+  static const _maxWidth = 344.0;
 
   @override
   Widget build(BuildContext context) {
-    Widget button(String tooltip, Widget icon, VoidCallback onPressed) =>
-        IconButton(
-          tooltip: tooltip,
-          icon: icon,
-          color: colors.muted,
-          onPressed: onPressed,
-        );
-    final microphone = this.microphone;
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxWidth: microphone == null ? _maxWidth : _wideWidth,
+    Widget button(
+      String tooltip,
+      Widget icon,
+      VoidCallback onPressed, {
+      Color? color,
+    }) => IconButton(
+      tooltip: tooltip,
+      icon: icon,
+      color: color ?? colors.muted,
+      onPressed: onPressed,
+    );
+    // The middle place is kept while it is empty, so that the others stay
+    // where they are when the arrow comes and goes.
+    Widget side(Widget first, Widget? middle, Widget last) => Expanded(
+      child: Row(
+        children: [
+          Expanded(child: first),
+          Expanded(child: middle ?? const SizedBox.shrink()),
+          Expanded(child: last),
+        ],
       ),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _maxWidth),
       child: SizedBox(
         height: height,
         child: Material(
@@ -70,50 +84,41 @@ class ListeningBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Row(
               children: [
-                Expanded(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      button(
-                        'Voice and speed',
-                        const Icon(Icons.tune),
-                        onSettings,
-                      ),
-                      button(
-                        'Previous sentence',
-                        const Icon(Icons.replay, size: 28),
-                        onPrevious,
-                      ),
-                    ],
+                side(
+                  button('Voice and speed', const Icon(Icons.tune), onSettings),
+                  switch (wayBack) {
+                    (:final isBefore, :final onPressed) => button(
+                      'Back to where the voice was',
+                      Icon(isBefore ? Icons.arrow_back : Icons.arrow_forward),
+                      onPressed,
+                      color: colors.text,
+                    ),
+                    null => null,
+                  },
+                  button(
+                    'Previous sentence',
+                    const Icon(Icons.replay, size: 28),
+                    onPrevious,
                   ),
                 ),
                 SizedBox(
                   width: height,
                   child: Center(child: _playButton(context)),
                 ),
-                Expanded(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      for (final child in [
-                        button(
-                          'Next sentence',
-                          Transform.flip(
-                            flipX: true,
-                            child: const Icon(Icons.replay, size: 28),
-                          ),
-                          onNext,
-                        ),
-                        ?microphone,
-                        button(
-                          'Stop reading aloud',
-                          const Icon(Icons.close),
-                          listening.stop,
-                        ),
-                      ])
-                        // Three are a little closer together than two.
-                        microphone == null ? child : Flexible(child: child),
-                    ],
+                side(
+                  button(
+                    'Next sentence',
+                    Transform.flip(
+                      flipX: true,
+                      child: const Icon(Icons.replay, size: 28),
+                    ),
+                    onNext,
+                  ),
+                  microphone,
+                  button(
+                    'Stop reading aloud',
+                    const Icon(Icons.close),
+                    listening.stop,
                   ),
                 ),
               ],
@@ -247,19 +252,13 @@ class _BarShape extends ShapeBorder {
   ShapeBorder scale(double t) => _BarShape(side: side.scale(t));
 }
 
-/// Over the voice's bar: the way back to its page while another one is
-/// shown, or that the voice is still loading.
+/// Over the voice's bar: that the voice is still loading, or what to do while
+/// a question is spoken.
 class ListeningChip extends StatelessWidget {
-  const ListeningChip({
-    super.key,
-    required this.colors,
-    required this.text,
-    this.onTap,
-  });
+  const ListeningChip({super.key, required this.colors, required this.text});
 
   final ReaderColors colors;
   final String text;
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -269,15 +268,9 @@ class ListeningChip extends StatelessWidget {
       side: BorderSide(color: colors.muted.withValues(alpha: 0.35)),
     ),
     clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Text(
-          text,
-          style: TextStyle(color: onTap == null ? colors.muted : colors.text),
-        ),
-      ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Text(text, style: TextStyle(color: colors.muted)),
     ),
   );
 }

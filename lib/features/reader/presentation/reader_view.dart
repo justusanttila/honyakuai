@@ -1880,7 +1880,6 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     ReaderColors colors,
   ) {
     final chapter = book.chapters[_chapter];
-    _findTopWords();
     final textScaler = MediaQuery.textScalerOf(context);
 
     final pageArea = LayoutBuilder(

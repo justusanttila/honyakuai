@@ -142,8 +142,8 @@ mixin _Listening on ConsumerState<ReaderView> {
           listening: _voice,
           onReady: _turnOn,
           onToggle: _toggleVoice,
-          onPrevious: () => _moveVoice(_voice.previous, fromPage: true),
-          onNext: () => _moveVoice(_voice.next, fromPage: true),
+          onPrevious: () => _moveVoice(_voice.previous),
+          onNext: () => _moveVoice(_voice.next),
         ),
       ),
     );
@@ -260,8 +260,8 @@ mixin _Listening on ConsumerState<ReaderView> {
     _state._setChrome(false);
   }
 
-  /// The sentence the voice is at, or that it goes on with on a page turned
-  /// to by hand, and the first and last paragraph of the page. Null for a
+  /// The sentence the voice is at, or that it would start with on a page
+  /// turned to by hand, and the first and last paragraph of the page. Null for a
   /// page without a translation.
   ({
     List<_HeldRange> ranges,
@@ -280,7 +280,7 @@ mixin _Listening on ConsumerState<ReaderView> {
     };
     // Chapter titles have nothing to ask about.
     var ranges = [
-      for (final range in _spokenRanges(chapter))
+      for (final range in _rangesIn(chapter, _topWords ?? _listening?.words))
         if (told(range.block) != null) range,
     ];
     final slices = [
@@ -515,9 +515,9 @@ mixin _Listening on ConsumerState<ReaderView> {
       case PhonePlayerButton.stop:
         unawaited(voice.stop());
       case PhonePlayerButton.previous:
-        _moveVoice(voice.previous, fromPage: true);
+        _moveVoice(voice.previous);
       case PhonePlayerButton.next:
-        _moveVoice(voice.next, fromPage: true);
+        _moveVoice(voice.next);
       case PhonePlayerButton.previousChapter:
         _moveVoice(voice.previousChapter);
       case PhonePlayerButton.nextChapter:
@@ -651,55 +651,49 @@ mixin _Listening on ConsumerState<ReaderView> {
     _followVoice();
   }
 
-  /// The buttons for the sentence before and after go by where the voice is,
-  /// and take the page there. With [fromPage] they go by the page shown when
-  /// the reader has turned to another one, as the play button does.
-  void _moveVoice(VoidCallback move, {bool fromPage = false}) {
-    final voice = _listening!;
-    final top = fromPage && !voice.isGoing && _awayFromVoice
-        ? _topOfPage()
-        : null;
+  /// Whether the voice is on a page before the one shown.
+  bool get _voiceIsBefore {
+    final reader = _state;
+    if (_voicePage case final page?) {
+      return page < (reader._controller?.page?.round() ?? 0);
+    }
+    final chapter = reader._book?.indexOfKey(_listening!.place!.chapter) ?? 0;
+    return chapter < reader._chapter;
+  }
+
+  /// Moves the voice from where it is, also when the reader has turned to
+  /// another page, and takes the page there.
+  void _moveVoice(VoidCallback move) {
     _stayWithVoice();
-    if (top == null) return move();
-    unawaited(
-      voice.waitAt(top, page: true).then((_) {
-        if (mounted && voice.isOn) move();
-      }),
-    );
+    move();
   }
 
   /// The words the play button starts with when the reader has turned away
   /// from the voice: those at the top of the page shown.
-  ({String chapter, List<SpokenRange> ranges})? _topWords;
-  (ReaderChapter, ListeningText)? _topText;
-
-  /// Looked at once for all pages, as a page view being laid out can't say
-  /// which one it shows.
-  void _findTopWords() {
-    _topWords = null;
-    if (!_awayFromVoice || _listening!.isGoing) return;
+  ({String chapter, List<SpokenRange> ranges})? get _topWords {
+    if (!_awayFromVoice || _listening!.isGoing) return null;
     final top = _topOfPage();
     final chapter = _state._pagesOnScreen?.$1;
-    if (top == null || chapter == null) return;
-    if (!identical(_topText?.$1, chapter)) {
-      _topText = (chapter, ListeningText.of(chapter));
-    }
-    final text = _topText!.$2;
+    if (top == null || chapter == null) return null;
+    final text = ListeningText.of(chapter);
     final start = text.sentenceFrom(top.block, top.offset);
-    if (start >= text.text.length) return;
-    _topWords = (
+    if (start >= text.text.length) return null;
+    return (
       chapter: chapter.key,
       ranges: text.rangesOf(start, text.endOf(start)),
     );
   }
 
-  ({String chapter, List<SpokenRange> ranges})? get _wordsToMark =>
-      _topWords ?? _listening?.words;
-
   /// The words of [chapter] being read aloud, or to be read next, for its
-  /// pages to mark.
-  List<_HeldRange> _spokenRanges(ReaderChapter chapter) {
-    final words = _wordsToMark;
+  /// pages to mark. They stay marked where the voice was paused while the
+  /// reader looks at other pages.
+  List<_HeldRange> _spokenRanges(ReaderChapter chapter) =>
+      _rangesIn(chapter, _listening?.words);
+
+  static List<_HeldRange> _rangesIn(
+    ReaderChapter chapter,
+    ({String chapter, List<SpokenRange> ranges})? words,
+  ) {
     if (words == null || words.chapter != chapter.key) return const [];
     return [
       for (final (:block, :start, :end) in words.ranges)
@@ -730,9 +724,12 @@ mixin _Listening on ConsumerState<ReaderView> {
       listening: voice,
       colors: colors,
       onToggle: _toggleVoice,
-      onPrevious: () => _moveVoice(voice.previous, fromPage: true),
-      onNext: () => _moveVoice(voice.next, fromPage: true),
+      onPrevious: () => _moveVoice(voice.previous),
+      onNext: () => _moveVoice(voice.next),
       onSettings: () => unawaited(_showListening()),
+      wayBack: _awayFromVoice
+          ? (isBefore: _voiceIsBefore, onPressed: _backToVoice)
+          : null,
       microphone: ref.watch(canDictateProvider) ? _microphone(colors) : null,
     );
   }
@@ -768,12 +765,6 @@ mixin _Listening on ConsumerState<ReaderView> {
             DictationStatus.writing => 'Writing it down…',
             _ => 'Ask your question, then tap again',
           },
-        )
-      : _awayFromVoice
-      ? ListeningChip(
-          colors: colors,
-          text: 'Back to where the voice was',
-          onTap: _backToVoice,
         )
       : _listening!.isLoading
       ? ShownLate(
