@@ -959,6 +959,16 @@ The answer to a question asked aloud is read by itself once it is all there
 (`AskPanelState._readAnswer`), also when the question was dictated into the
 panel's field (`SpokenTextController.hasSpoken`), unless the reader is speaking
 or listening again by then. The book still waits for play.
+Changes the AI proposes in that answer are decided on by ear when they are
+small (`AskPanelState._readChanges`). `SpokenChange` works that out from what
+differs, as the model often sends whole paragraphs: at most three sentences in
+all, on or near the page. Only those sentences are read. `EditsAloud` then
+chimes and listens for "approve it" or "reject it" (`EditAnswer`); one press of
+the headphones approves and two reject. What is said after "reject" goes to the
+AI as the reason. Anything else changes nothing: it asks once more, and then the
+card waits. For bigger changes the voice only says that they are on the screen.
+A headset that hangs up instead of sending its press never approves, as a
+phone call looks the same.
 
 The device's voices take some hundred megabytes, so `BookListening` lets go of
 them when the voice is turned off, and once nothing was read for a minute, also

@@ -200,7 +200,7 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
       dictation.addListener(_dictationChanged);
       _dictation = dictation;
     }
-    return BookListening(
+    final voice = BookListening(
       output: ref.read(speechOutputProvider)(),
       book: () => _bookNow,
       load: _state._textForSearch,
@@ -210,7 +210,19 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
       renew: _renewBook,
       waitForNext: _waitForNext,
     )..addListener(_voiceChanged);
+    if (_dictation case final dictation?) {
+      _edits = EditsAloud(
+        voice: voice,
+        dictation: dictation,
+        canHear: () => !_state._hidden || PhonePlayer.hearsUnseen,
+        onAwaitsAnswer: _awaitAnswer,
+      )..addListener(_showPlayer);
+    }
+    return voice;
   }
+
+  /// Asks about the changes the AI proposes after a spoken question.
+  EditsAloud? _edits;
 
   /// Writes down what the reader says, in a build that can.
   Dictation? _dictation;
@@ -222,6 +234,13 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
   /// The voice is quiet while the reader speaks, here or into a field.
   void _dictationChanged() {
     if (!mounted) return;
+    if (_edits case final edits? when edits.isRecording) {
+      final hears = _dictation!.status == DictationStatus.recording;
+      if (hears && !_heardEdits) PhonePlayer.chime();
+      _heardEdits = hears;
+    } else {
+      _heardEdits = false;
+    }
     if (_asksAloud && _askedByButton) {
       final was = _dictationWas;
       _dictationWas = _dictation!.status;
@@ -248,6 +267,9 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
     _showPlayer();
     setState(() {});
   }
+
+  /// Whether the microphone was on for the answer to a change.
+  bool _heardEdits = false;
 
   /// The question was ended with the headphones: the voice says that it was
   /// heard, as the answer takes a while.
@@ -678,6 +700,7 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
     }
     // Going on with the book, or turning the voice off, drops the question.
     if (_asksAloud && (goes || !voice.isOn)) _dictation!.cancel();
+    if ((_edits?.isOpen ?? false) && (goes || !voice.isOn)) _edits!.giveUp();
     if (_hidesBars && voice.status == ListeningStatus.playing) {
       _hidesBars = false;
       _state._setChrome(false);
@@ -711,6 +734,7 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
   /// The panel with the answers goes, and the voice goes on with the book.
   void _endAnswer() {
     // It tells the page, which may be in the middle of changing.
+    if (_edits case final edits?) unawaited(Future.microtask(edits.giveUp));
     if (_listening case final voice?
         when voice.aside != null && !voice.givesWay) {
       unawaited(Future.microtask(voice.endAside));
@@ -739,7 +763,10 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
       progress: voice.progress,
       moving: voice.status == ListeningStatus.playing && !voice.givesWay,
       asks: _canAskByButton,
-      asking: _awaitsAnswer || !(_dictation?.isIdle ?? true),
+      asking:
+          _awaitsAnswer ||
+          (_edits?.isOpen ?? false) ||
+          !(_dictation?.isIdle ?? true),
     ));
     if (!_hasCover) {
       _hasCover = true;
@@ -768,6 +795,25 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
       _player.hide();
       return;
     }
+    if (_edits case final edits? when edits.isOpen) {
+      switch (button) {
+        case PhonePlayerButton.play:
+          return edits.press(const EditAnswer.approve());
+        case PhonePlayerButton.previous:
+        case PhonePlayerButton.next:
+          return edits.press(const EditAnswer.reject());
+        case PhonePlayerButton.asked:
+          return edits.endRecording();
+        // Android wants quiet, as for a call.
+        case PhonePlayerButton.pause:
+          return edits.giveUp();
+        case PhonePlayerButton.ask:
+        case PhonePlayerButton.stop:
+        case PhonePlayerButton.previousChapter:
+        case PhonePlayerButton.nextChapter:
+          edits.giveUp();
+      }
+    }
     if (!(_dictation?.isIdle ?? true)) {
       switch (button) {
         case PhonePlayerButton.play:
@@ -789,6 +835,10 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
       case PhonePlayerButton.asked:
         break;
       case PhonePlayerButton.play:
+        if (voice.aside == EditsAloud.said && !_awaitsAnswer) {
+          // "Changed." needn't be heard out.
+          unawaited(voice.endAside());
+        }
         if (!voice.isGoing) _toggleVoice();
       case PhonePlayerButton.pause:
         if (voice.isGoing) voice.pause();
@@ -1107,6 +1157,8 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
       _dictation = null;
     }
     _player.hide();
+    _edits?.dispose();
+    _edits = null;
     _listening?.removeListener(_voiceChanged);
     _listening?.dispose();
     _listening = null;

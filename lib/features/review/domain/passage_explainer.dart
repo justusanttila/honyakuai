@@ -529,7 +529,11 @@ class PassageExplainer {
   static const _spokenNames =
       '\n- The question was spoken. When a name in it is none of those on the '
       'page, call list_glossary without a query to see every name of the '
-      'series, and take the one that sounds closest.';
+      'series, and take the one that sounds closest.\n'
+      '- The reader is listening, and may not look at the screen. A change to '
+      'a sentence or two is read to them, only the sentences that differ, and '
+      'they approve or reject it by voice. So change no more than what they '
+      'asked about, and say why in one short sentence.';
 
   /// The messages an [EditorChat] goes on from: the passage, marked so a
   /// stored chat shows only the question, and the [turns] about it.

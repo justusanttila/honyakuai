@@ -416,14 +416,16 @@ class BookListening extends ChangeNotifier {
   ///
   /// With [givesWay] it only fills the time until something else is read in
   /// between, which may break it off.
-  Future<void> readAside(
+  ///
+  /// Gives back whether it was read to its end.
+  Future<bool> readAside(
     Object id,
     String text, {
     bool givesWay = false,
   }) async {
     if (!_tries) {
       // Without a place in the book there would be no way back to it.
-      if (_current == null) return;
+      if (_current == null) return false;
       _held = _current;
       _goesOnAfter = isGoing;
     }
@@ -432,7 +434,7 @@ class BookListening extends ChangeNotifier {
     _asideGivesWay = givesWay;
     _current = null;
     _startsIn = null;
-    await _play((run) => _read(run, text, aside: true), sample: true);
+    return _play((run) => _read(run, text, aside: true), sample: true);
   }
 
   /// What is read in between by [readAside], or null.
@@ -471,7 +473,8 @@ class BookListening extends ChangeNotifier {
     await _halt();
   }
 
-  Future<void> _play(
+  /// Whether it was read to its end, and not stopped or gone over.
+  Future<bool> _play(
     Stream<SpokenSentence> Function(int run) sentences, {
     bool sample = false,
   }) async {
@@ -489,9 +492,9 @@ class BookListening extends ChangeNotifier {
     notifyListeners();
     try {
       await _halt();
-      if (run != _run) return;
+      if (run != _run) return false;
       await _open(run);
-      if (run != _run) return;
+      if (run != _run) return false;
       _places.clear();
       _reachedSince = 0;
       _ending = null;
@@ -506,12 +509,14 @@ class BookListening extends ChangeNotifier {
       );
       _playing = playing.then((_) {}, onError: (_) {});
       await playing;
-      if (run != _run) return;
+      if (run != _run) return false;
       _end(message: _ending, goesBack: true);
+      return true;
     } catch (e, st) {
-      if (run != _run) return;
+      if (run != _run) return false;
       AppLogger().e('Reading aloud failed', error: e, stackTrace: st);
       _end(message: 'Reading aloud stopped: $e', failed: true, goesBack: true);
+      return false;
     }
   }
 

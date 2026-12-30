@@ -1992,6 +1992,9 @@ const _shiftRowsShown = 6;
 /// is stored with the chat, and a name can be in thousands.
 const _replaceRowsShown = 100;
 
+/// What tells a line of the summary from a paragraph on the approval card.
+const summaryRowPrefix = 'Summary at ';
+
 /// The summary lines [lines] changes, as rows of the approval card.
 Future<List<({String alias, String source, String before, String after})>>
 _summaryRows(
@@ -2011,7 +2014,7 @@ _summaryRows(
       );
     }
     rows.add((
-      alias: 'Summary at ${p.alias}',
+      alias: '$summaryRowPrefix${p.alias}',
       source: '',
       before: stored
           .where((l) => l.number == p.number)

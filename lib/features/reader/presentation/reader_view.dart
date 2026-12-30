@@ -22,11 +22,13 @@ import '../../books/presentation/book_navigation.dart';
 import '../../dictation/dictation_beta.dart';
 import '../../dictation/dictation_providers.dart';
 import '../../dictation/presentation/dictate_button.dart';
+import '../../dictation/domain/edit_answer.dart';
 import '../../listening/data/phone_player.dart';
 import '../../listening/domain/book_listening.dart';
 import '../../listening/domain/listening_text.dart';
 import '../../listening/domain/pronunciations.dart';
 import '../../listening/listening_providers.dart';
+import '../../listening/presentation/edits_aloud.dart';
 import '../../listening/presentation/listening_bar.dart';
 import '../../listening/presentation/listening_sheet.dart';
 import '../../listening/presentation/movable_bar.dart';
@@ -2351,6 +2353,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                 data: colors.panelTheme,
                 child: AnswerVoice(
                   notifier: _listening,
+                  edits: _edits,
                   child: SelectionPanel(
                     key: _panelKey,
                     boxKey: _panelBoxKey,
