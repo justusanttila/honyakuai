@@ -377,8 +377,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: e21ab8f4df464a98e65b9aa8cc3af8e78a87eca1
-      resolved-ref: e21ab8f4df464a98e65b9aa8cc3af8e78a87eca1
+      ref: "9f25aeadefcbf61a559f42db1376bcdda4783be7"
+      resolved-ref: "9f25aeadefcbf61a559f42db1376bcdda4783be7"
       url: "https://github.com/justusanttila/encrypted_sync.git"
     source: git
     version: "0.1.0"
@@ -958,8 +958,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: cf543a5621844def71b579d7f211c3f1a55688c6
-      resolved-ref: cf543a5621844def71b579d7f211c3f1a55688c6
+      ref: "532380231713c291de2c074301819428266bf62b"
+      resolved-ref: "532380231713c291de2c074301819428266bf62b"
       url: "https://github.com/justusanttila/multi_provider_ai.git"
     source: git
     version: "0.1.0"
