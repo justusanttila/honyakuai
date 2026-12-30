@@ -615,13 +615,17 @@ class _Editor extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          TextField(
+          WithDictation(
             controller: controller,
-            autofocus: true,
-            maxLines: null,
-            decoration: const InputDecoration(
-              isDense: true,
-              border: OutlineInputBorder(),
+            builder: (context, microphone) => TextField(
+              controller: controller,
+              autofocus: true,
+              maxLines: null,
+              decoration: InputDecoration(
+                suffixIcon: microphone,
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
             ),
           ),
           const SizedBox(height: 4),

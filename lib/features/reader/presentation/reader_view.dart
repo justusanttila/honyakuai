@@ -10,13 +10,18 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:read_aloud/read_aloud.dart' show splitSentences;
+import 'package:speech_input/speech_input.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 
 import '../../../core/platform/volume_keys.dart';
+import '../../../core/providers/ai_service_provider.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
 import '../../books/presentation/book_cover.dart';
 import '../../books/presentation/book_navigation.dart';
+import '../../dictation/dictation_beta.dart';
+import '../../dictation/dictation_providers.dart';
+import '../../dictation/presentation/dictate_button.dart';
 import '../../listening/data/phone_player.dart';
 import '../../listening/domain/book_listening.dart';
 import '../../listening/domain/listening_text.dart';

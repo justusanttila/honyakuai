@@ -858,6 +858,28 @@ paragraphs ready to type in, saved with `replaceLines` against the text they
 were read from. It needs no model. Tapping a gray paragraph (or Translate in
 the selection panel) runs `translatePassagesAgain` on it.
 
+**Speaking** (`lib/features/dictation`) is in beta: only builds with the beta feature
+`dictation` have it (`dictationInBuild`).
+The `speech_input` package records and writes down English speech on the
+device, with a model of 141 MB (`dictationModel`) that is downloaded in
+Settings, App & Data (`DictationFilesNotifier`), into `dictation/` in the
+app's support folder. Only once it is there (`canDictateProvider`) do the
+microphones show: `WithDictation` gives one to the text fields that take
+sentences, and `ChatComposerStyle.actionFor` to the chats' fields. The text
+comes in at the cursor and is never sent by itself. The app has one
+`Dictation` (`dictationProvider`), so a second field takes over from the
+first, and it lets go of the model after a minute.
+The microphone on the voice's bar does send: `_askAloud`
+(reader_listening.dart) pauses the voice, takes the sentence it was at and
+the first and last paragraph of the page, and opens the selection panel with
+the question (`PanelSelection.spoken`), which goes straight on to the answer.
+`ExplainContext.fromDocument` then takes the whole page along (`heardOn`),
+with the original, and tells the model that the question was spoken and names
+may be misheard; `followUpPromptFor` has it look at the whole glossary for
+one, since `list_glossary` only finds what is spelled right. Going on with
+the book drops the question.
+The microphone permission and the plugins are in every build, beta or not.
+
 **Reading aloud** (`lib/features/listening`) works for English
 translations only: the reader has no button for it in other languages. The
 `read_aloud` package makes the voice, in one of two ways. On the device it is Phonon, compressed (`deviceSpeechModel`);

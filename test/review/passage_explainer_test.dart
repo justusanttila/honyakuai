@@ -49,6 +49,37 @@ void main() {
     expect(explain.after.map((p) => p.number), [9, 10, 11]);
   });
 
+  test('a question asked aloud takes the whole page along', () {
+    final long = paired(
+      [for (var i = 1; i <= 20; i++) i == 11 ? '勇者だ。' : '文$i。'].join('\n\n'),
+      [for (var i = 1; i <= 20; i++) 'Line $i.'].join('\n\n'),
+    );
+    final explain = ExplainContext.fromDocument(
+      long,
+      first: 9,
+      selection: 'Line 9.',
+      heardOn: (first: 7, last: 12),
+      glossary: glossary,
+    )!;
+    expect(explain.before.map((p) => p.number), [2, 3, 4, 5, 6, 7, 8]);
+    // Nothing that wasn't on the page: the reader hasn't heard it yet.
+    expect(explain.after.map((p) => p.number), [10, 11, 12]);
+    // The names of the whole page, not only of the sentence.
+    expect(explain.glossary.map((e) => e.term), ['勇者']);
+    final prompt = explain.prompt();
+    expect(prompt, contains('The voice was at: "Line 9."'));
+    expect(prompt, contains('c1.9 *\nJA: 文9。'));
+    expect(prompt, isNot(contains('Selected words')));
+    expect(prompt, endsWith('say in a few words how you took it.'));
+
+    const pair = LanguagePair.japaneseToEnglish;
+    final typed = PassageExplainer.followUpPromptFor(pair);
+    final spoken = PassageExplainer.followUpPromptFor(pair, spoken: true);
+    expect(spoken, startsWith(typed));
+    expect(spoken, contains('call list_glossary without a query'));
+    expect(typed, isNot(contains('was spoken')));
+  });
+
   test('says when the selection is Japanese source text', () {
     final explain = ExplainContext.fromDocument(
       doc,

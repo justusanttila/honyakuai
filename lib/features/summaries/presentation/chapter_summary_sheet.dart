@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../dictation/presentation/dictate_button.dart';
 import '../../../core/database/daos/summaries_dao.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 import '../../paragraphs/domain/chapter_text.dart';
@@ -139,15 +140,19 @@ class _EditLineDialogState extends State<_EditLineDialog> {
     title: Text('Summary at ${widget.line.alias}'),
     content: SizedBox(
       width: 480,
-      child: TextField(
-        key: const ValueKey('summary-field'),
+      child: WithDictation(
         controller: _text,
-        autofocus: true,
-        minLines: 1,
-        maxLines: 6,
-        decoration: const InputDecoration(
-          labelText: 'What happens here',
-          border: OutlineInputBorder(),
+        builder: (context, microphone) => TextField(
+          key: const ValueKey('summary-field'),
+          controller: _text,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 6,
+          decoration: InputDecoration(
+            suffixIcon: microphone,
+            labelText: 'What happens here',
+            border: OutlineInputBorder(),
+          ),
         ),
       ),
     ),

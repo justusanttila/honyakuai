@@ -12,14 +12,19 @@ import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
+import 'package:honyakuai/features/dictation/dictation_providers.dart';
 import 'package:honyakuai/features/listening/data/phone_player.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
 import 'package:honyakuai/features/listening/presentation/listening_bar.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
+import 'package:honyakuai/features/reader/presentation/selection_panel.dart';
+import 'package:honyakuai/features/review/presentation/widgets/ask_panel.dart';
 import 'package:read_aloud/read_aloud.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../dictation/fake_dictation.dart';
 import '../helpers/queue_backend.dart';
 import '../helpers/texts.dart';
 import '../reader/reader_view_test.dart' show readerDatabase, showBars;
@@ -804,6 +809,164 @@ void main() {
     expect(find.byTooltip('Pause'), findsNothing);
     expect(listen, findsOneWidget);
     await unmount(tester);
+  });
+
+  group('the microphone on the bar', () {
+    late FakeDictation dictation;
+    late QueueBackend backend;
+    final ask = find.byKey(const Key('listening-ask'));
+
+    setUp(() {
+      betaForTesting = {'listening', 'dictation'};
+      dictation = FakeDictation();
+      backend = QueueBackend([mpa.ToolTurn(text: 'The narrator.')]);
+    });
+
+    /// Until the speech model is out of the memory too.
+    Future<void> leave(WidgetTester tester) async {
+      await unmount(tester);
+      await tester.pump(const Duration(minutes: 1));
+    }
+
+    Future<void> read(
+      WidgetTester tester, {
+      bool downloaded = true,
+      bool hasModel = true,
+    }) async {
+      final db = (await tester.runAsync(readerDatabase))!;
+      addTearDown(db.close);
+      await pump(
+        tester,
+        db,
+        extra: [
+          ...dictation.overrides(downloaded: downloaded),
+          aiServiceProvider.overrideWith(
+            (ref) => !hasModel
+                ? null
+                : AIService(
+                    apiKey: 'k',
+                    provider: AIProvider.openai,
+                    model: 'm',
+                    backend: backend,
+                  ),
+          ),
+        ],
+      );
+      await startReading(tester);
+      await settle(tester);
+      await tester.tap(find.byTooltip('Next sentence'));
+      await settle(tester);
+      expect(speech.said.last, startsWith('Paragraph 1 of'));
+    }
+
+    testWidgets('asks about the page, with the original', (tester) async {
+      await read(tester);
+      await tester.tap(ask);
+      await settle(tester);
+      // The voice would be recorded too.
+      expect(speech.log.last, 'pause');
+      expect(dictation.isOn, isTrue);
+      expect(find.textContaining('then tap again'), findsOneWidget);
+
+      await tester.tap(ask);
+      await settle(tester);
+      await settle(tester);
+      expect(find.byType(AskPanel), findsOneWidget);
+      expect(find.text('Who is that?'), findsOneWidget);
+      expect(find.textContaining('The narrator.'), findsOneWidget);
+      final asked = backend.requests.single;
+      expect(asked.first.content, contains('list_glossary without a query'));
+      final question = asked.last.content;
+      expect(question, contains('The voice was at: "Paragraph 1 of'));
+      expect(question, contains('c1.1 *\nJA: 文0。\nEN: Paragraph 1 of'));
+      // All of the page, and no more.
+      final shown = [
+        for (var i = 1; i <= 24; i++)
+          if (question.contains('c1.$i\n') || question.contains('c1.$i *')) i,
+      ];
+      expect(shown.length, inInclusiveRange(3, 12));
+      expect(shown.last, shown.length);
+      expect(question, contains('written down by speech recognition'));
+      expect(question, endsWith('Who is that?'));
+
+      // The book waits until play.
+      await tester.tapAt(const Offset(200, 30));
+      await settle(tester);
+      expect(find.byType(SelectionPanel), findsNothing);
+      expect(speech.log.last, 'pause');
+      await tester.tap(play);
+      await settle(tester);
+      expect(speech.log.last, 'resume');
+      await leave(tester);
+    });
+
+    testWidgets('going on with the book drops the question', (tester) async {
+      await read(tester);
+      await tester.tap(ask);
+      await settle(tester);
+      await tester.tap(play);
+      await settle(tester);
+      expect(dictation.isOn, isFalse);
+      expect(speech.log.last, 'resume');
+      expect(find.byType(SelectionPanel), findsNothing);
+      expect(backend.requests, isEmpty);
+
+      // So does leaving the book.
+      await tester.tap(ask);
+      await settle(tester);
+      expect(dictation.isOn, isTrue);
+      await leave(tester);
+      expect(dictation.isOn, isFalse);
+    });
+
+    testWidgets('on a page turned to by hand it is about that one', (
+      tester,
+    ) async {
+      await read(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await comeAlong(tester);
+      await tester.tap(ask);
+      await settle(tester);
+      await tester.tap(ask);
+      await settle(tester);
+      await settle(tester);
+      final question = backend.requests.single.last.content;
+      expect(question, isNot(contains('The voice was at: "Paragraph 1 of')));
+      expect(question, isNot(contains('c1.1 *')));
+      await leave(tester);
+    });
+
+    testWidgets('without a model to ask it says so before recording', (
+      tester,
+    ) async {
+      await read(tester, hasModel: false);
+      await tester.tap(ask);
+      await settle(tester);
+      expect(dictation.isOn, isFalse);
+      expect(find.text('Choose a model in Settings first.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      await leave(tester);
+    });
+
+    testWidgets('is there once the speech model is downloaded, with the play '
+        'button in the middle', (tester) async {
+      await read(tester, downloaded: false);
+      expect(ask, findsNothing);
+      final bar = find.byType(ListeningBar);
+      expect(tester.getCenter(play).dx, tester.getCenter(bar).dx);
+      final container = ProviderScope.containerOf(tester.element(bar));
+      (container.read(dictationFilesProvider.notifier) as FakeDictationFiles)
+          .arrive();
+      await tester.pump();
+      expect(ask, findsOneWidget);
+      expect(tester.getCenter(play).dx, tester.getCenter(bar).dx);
+      // On a narrow phone too.
+      tester.view.physicalSize = const Size(320, 640);
+      await settle(tester);
+      expect(tester.getCenter(play).dx, tester.getCenter(bar).dx);
+      expect(tester.takeException(), isNull);
+      await leave(tester);
+    });
   });
 
   testWidgets('voices are tried and changed while the book waits', (
