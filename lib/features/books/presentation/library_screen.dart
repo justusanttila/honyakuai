@@ -626,7 +626,7 @@ class _LastRead extends ConsumerWidget {
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final lastRead = ref.watch(lastReadProvider);
     final canRead = (counts?.stored ?? 0) > 0;
-    final progress = ReadProgress.of(book, counts);
+    final progress = ReadProgress.watch(ref, book);
     return Card(
       key: const Key('library-last-read'),
       color: theme.colorScheme.secondaryContainer,
@@ -655,7 +655,7 @@ class _LastRead extends ConsumerWidget {
                       style: theme.textTheme.titleMedium,
                     ),
                     if (book.downloadState == null &&
-                        progress.readable > 0) ...[
+                        progress.chapters > 0) ...[
                       const SizedBox(height: 4),
                       Text(progress.label!, style: theme.textTheme.bodySmall),
                       const SizedBox(height: 6),
@@ -958,10 +958,9 @@ class _BookRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
-    final progress = ReadProgress.of(book, counts);
+    final progress = ReadProgress.watch(ref, book);
     final inCloud = book.downloadState != null;
     final details = ref.watch(bookDetailsJobProvider(book.id));
     final detailsBusy = details?.busy ?? false;
@@ -1050,7 +1049,7 @@ class _BookRow extends ConsumerWidget {
                         ),
                       ],
                     ),
-                    if (!inCloud && progress.readable > 0) ...[
+                    if (!inCloud && progress.chapters > 0) ...[
                       const SizedBox(height: 6),
                       _ReadBar(progress),
                     ],
@@ -1144,8 +1143,7 @@ class _BookTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final counts = ref.watch(chapterCountsProvider).value?[book.id];
-    final progress = ReadProgress.of(book, counts);
+    final progress = ReadProgress.watch(ref, book);
     final selected =
         LibrarySplit.active &&
         ref.watch(libraryPaneProvider) == BookPane(book.id);
@@ -1184,7 +1182,7 @@ class _BookTile extends ConsumerWidget {
                   ),
                 ],
               ),
-              if (book.downloadState == null && progress.readable > 0) ...[
+              if (book.downloadState == null && progress.chapters > 0) ...[
                 const SizedBox(height: 4),
                 _ReadBar(progress),
               ],

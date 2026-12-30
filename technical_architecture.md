@@ -236,7 +236,7 @@ closed first. Opening any of them makes the book the open book
   from one grouped query (`ParagraphsDao`).
 - **Book page** (`BookScreen`): cover (Kakuyomu gives one), title,
   original title, author, site and status, a bar for the
-  chapters read, out of the translated ones (`ReadProgress`, which the
+  chapters read, out of all the novel has (`ReadProgress`, which the
   library's rows, covers and last read card show too; the bars for
   translated and loaded are `TranslationProgressCard`, at the top of the
   Translate tab), Start/Continue reading with the chapter the

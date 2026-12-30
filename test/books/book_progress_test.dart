@@ -20,9 +20,8 @@ void main() {
   Future<AppDatabase> open(
     WidgetTester tester, {
     int? total,
-    bool readAsIs = false,
-    int read = 0,
-    bool translated = true,
+    int? read,
+    int? firstNumber,
     bool covers = false,
     Widget home = const BookScreen(bookId: 'book'),
   }) async {
@@ -38,13 +37,17 @@ void main() {
       await db.seedBook('book', projectId: series);
       // Four chapters, the first and the third translated.
       for (var i = 0; i < 4; i++) {
-        await db.seedChapter('book', i, [
-          ('文。', translated && i.isEven ? 'Text.' : null),
-        ]);
+        await db.seedChapter('book', i, [('文。', i.isEven ? 'Text.' : null)]);
       }
       await db.booksDao.saveDetails('book', totalChapters: total);
-      await db.booksDao.setReadAsIs('book', readAsIs);
-      await db.booksDao.setChaptersRead('book', read);
+      if (firstNumber != null) {
+        await db
+            .update(db.books)
+            .write(const BooksCompanion(inputStyle: Value('syosetu_html')));
+        await (db.update(db.chapters)..where((c) => c.chapterIndex.equals(0)))
+            .write(ChaptersCompanion(siteNumber: Value(firstNumber)));
+      }
+      if (read != null) await db.booksDao.setChaptersRead('book', read);
     });
     await tester.pumpWidget(
       ProviderScope(
@@ -73,30 +76,36 @@ void main() {
       bar.value,
   ];
 
-  testWidgets('the book page shows what is read of what is translated, and '
+  testWidgets('the book page shows what is read of the whole novel, and '
       'moves as the book is read', (tester) async {
     final db = await open(tester, total: 40, read: 1);
-    expect(stat(tester, 'read'), '1 of 2');
-    expect(bars(tester), [0.5]);
-    expect(find.text('40 chapters in all'), findsOneWidget);
+    expect(stat(tester, 'read'), '1 of 40');
+    expect(bars(tester), [1 / 40]);
     expect(find.byKey(const Key('stat-translated')), findsNothing);
     expect(find.byKey(const Key('stat-loaded')), findsNothing);
 
-    // The second chapter isn't translated, so it isn't one of those read.
+    // The second chapter counts too, though it isn't translated.
     await tester.runAsync(() => db.booksDao.setChaptersRead('book', 2));
     await settle(tester);
-    expect(stat(tester, 'read'), '1 of 2');
-    await tester.runAsync(() => db.booksDao.setChaptersRead('book', 3));
-    await settle(tester);
-    expect(stat(tester, 'read'), '2 of 2');
+    expect(stat(tester, 'read'), '2 of 40');
     await close(tester);
   });
 
-  testWidgets('a book read as is counts what is read of what is loaded', (
+  testWidgets('a book file is read out of the chapters it has', (tester) async {
+    await open(tester, read: 4);
+    expect(stat(tester, 'read'), '4 of 4');
+    expect(bars(tester), [1]);
+    await close(tester);
+  });
+
+  testWidgets('a novel imported from a later chapter counts the ones before', (
     tester,
   ) async {
-    await open(tester, readAsIs: true, read: 2);
-    expect(stat(tester, 'read'), '2 of 4');
+    final db = await open(tester, total: 300, firstNumber: 101);
+    expect(stat(tester, 'read'), '0 of 300');
+    await tester.runAsync(() => db.booksDao.setChaptersRead('book', 2));
+    await settle(tester);
+    expect(stat(tester, 'read'), '102 of 300');
     await close(tester);
   });
 
@@ -131,7 +140,7 @@ void main() {
       );
       final card = find.byKey(const Key('library-last-read'));
       final book = find.byKey(const ValueKey('library-book-book'));
-      const label = '1 of 2 read · 40 chapters in all';
+      const label = '1 of 40 read';
       expect(
         find.descendant(of: card, matching: find.text(label)),
         findsOneWidget,
@@ -142,19 +151,10 @@ void main() {
         covers ? findsNothing : findsOneWidget,
       );
       expect(find.textContaining('translated'), findsNothing);
-      expect(bars(tester), [0.5, 0.5]);
+      expect(bars(tester), [1 / 40, 1 / 40]);
       await close(tester);
     });
   }
-
-  testWidgets('the library says when nothing of a book is translated', (
-    tester,
-  ) async {
-    await open(tester, translated: false, home: const LibraryScreen());
-    expect(find.text('4 chapters, none translated yet'), findsOneWidget);
-    expect(bars(tester), isEmpty);
-    await close(tester);
-  });
 }
 
 Future<void> settle(WidgetTester tester) async {
