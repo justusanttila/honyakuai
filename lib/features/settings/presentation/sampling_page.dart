@@ -105,6 +105,9 @@ bool _showsTemperature(ApiBackend? backend) =>
 Set<SamplingParam> _paramsOf(ApiBackend? backend) =>
     backend?.samplingParams ?? const {};
 
+Set<ThinkingLevel> _thinkingOf(ApiBackend? backend) =>
+    backend?.thinkingLevels ?? const {};
+
 /// One line naming what is set, for the entry that opens [SamplingPage].
 /// Empty when the provider chooses everything itself.
 String samplingSummary(
@@ -113,13 +116,66 @@ String samplingSummary(
   ApiBackend? backend,
 ) {
   final params = _paramsOf(backend);
+  final thinking = sampling.thinking;
   return [
     if (_showsTemperature(backend))
       'Temperature ${temperature.toStringAsFixed(2)}',
     for (final control in _controls)
       if (params.contains(control.param) && sampling[control.param] != null)
         '${control.label} ${control.format(sampling[control.param]!)}',
+    if (_thinkingOf(backend).contains(thinking))
+      'Thinking ${thinking!.label.toLowerCase()}',
   ].join(' · ');
+}
+
+/// How much the model thinks before it answers. A level left at Default is
+/// not sent.
+class ThinkingSetting extends StatelessWidget {
+  const ThinkingSetting({
+    super.key,
+    required this.levels,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final Set<ThinkingLevel> levels;
+  final ThinkingLevel? value;
+  final ValueChanged<ThinkingLevel?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Thinking'),
+        const SizedBox(height: 8),
+        Wrap(
+          key: const Key('sampling-thinking'),
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final level in [null, ...levels])
+              ChoiceChip(
+                label: Text(level?.label ?? 'Default'),
+                selected: level == (levels.contains(value) ? value : null),
+                onSelected: (_) => onChanged(level),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'How much the model thinks before it answers. Less is faster and '
+          'cheaper, more is more careful. Many models already think at High '
+          'by default. Not every model takes every level: if one answers '
+          'with an error, choose Default.',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The sampling settings, showing only what the chosen provider takes.
@@ -144,6 +200,7 @@ class _SamplingPageState extends ConsumerState<SamplingPage> {
     final sampling = ref.watch(aiSamplingProvider);
     final showsTemperature = _showsTemperature(backend);
     final params = _paramsOf(backend);
+    final levels = _thinkingOf(backend);
     final textTheme = Theme.of(context).textTheme;
     final muted = textTheme.bodySmall?.copyWith(
       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -160,7 +217,7 @@ class _SamplingPageState extends ConsumerState<SamplingPage> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
             children: [
               Text(
-                params.isEmpty && !showsTemperature
+                params.isEmpty && !showsTemperature && levels.isEmpty
                     ? '${provider.label} chooses its own sampling for its '
                           'current models, so there is nothing to set here.'
                     : 'Only what ${provider.label} takes is shown. A '
@@ -168,6 +225,14 @@ class _SamplingPageState extends ConsumerState<SamplingPage> {
                           'uses its own default.',
                 style: muted,
               ),
+              if (levels.isNotEmpty)
+                ThinkingSetting(
+                  levels: levels,
+                  value: sampling.thinking,
+                  onChanged: (level) =>
+                      ref.read(aiSamplingProvider.notifier).state = sampling
+                          .withThinking(level),
+                ),
               if (showsTemperature) ...[
                 const SizedBox(height: 20),
                 Text('Temperature: ${temperature.toStringAsFixed(2)}'),

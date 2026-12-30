@@ -129,12 +129,24 @@ void main() {
     expect(ref.read(aiSamplingProvider).topK, 40);
     expect(prefs.getString('ai_sampling'), contains('40'));
 
-    // Anthropic chooses its own sampling, so nothing is offered.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Low'));
+    await tester.pumpAndSettle();
+    expect(ref.read(aiSamplingProvider).thinking, mpa.ThinkingLevel.low);
+    expect(ref.read(aiSamplingProvider).topK, 40);
+    expect(prefs.getString('ai_sampling'), contains('low'));
+
+    // Anthropic chooses its own sampling, so only the thinking is offered,
+    // which its models can't be told to leave out.
     ref.read(aiProviderProvider.notifier).state = 'anthropic';
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('sampling-temperature')), findsNothing);
     expect(find.byKey(const Key('sampling-topK')), findsNothing);
-    expect(find.textContaining('chooses its own sampling'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Low'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Off'), findsNothing);
+    // Cohere takes no thinking level.
+    ref.read(aiProviderProvider.notifier).state = 'cohere';
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sampling-thinking')), findsNothing);
     // Kept for when another provider is chosen again.
     expect(ref.read(aiSamplingProvider).topK, 40);
 
@@ -157,6 +169,14 @@ void main() {
         mpa.ApiBackend.openrouter,
       ),
       'Temperature 0.30 · Top K 40',
+    );
+    expect(
+      samplingSummary(
+        0.3,
+        const mpa.SamplingSettings(thinking: mpa.ThinkingLevel.low),
+        mpa.ApiBackend.openrouter,
+      ),
+      'Temperature 0.30 · Thinking low',
     );
   });
 
