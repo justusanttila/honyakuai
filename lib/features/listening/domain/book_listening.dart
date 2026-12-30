@@ -571,6 +571,8 @@ class BookListening extends ChangeNotifier {
         _finish(
           next == null
               ? 'That was the end of the book.'
+              : next.isAwaited
+              ? 'That was the last chapter loaded.'
               : 'The next chapter is not translated yet.',
         );
       }

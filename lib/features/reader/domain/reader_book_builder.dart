@@ -126,6 +126,7 @@ ReaderBook buildReaderBook({
   bool original = false,
 }) {
   final result = <ReaderChapter>[];
+  int? lastIndex;
   var missing = <MissingChapter>[];
   void addMissing() {
     if (missing.isNotEmpty) result.add(ReaderChapter.missing(missing));
@@ -133,6 +134,7 @@ ReaderBook buildReaderBook({
   }
 
   for (final chapter in listings) {
+    lastIndex = chapter.chapterIndex;
     if (chapter.downloading) {
       addMissing();
       result.add(
@@ -172,7 +174,12 @@ ReaderBook buildReaderBook({
     );
   }
   addMissing();
-  return ReaderBook(title: title, chapters: result, original: original);
+  return ReaderBook(
+    title: title,
+    chapters: result,
+    original: original,
+    lastIndex: lastIndex,
+  );
 }
 
 /// [chapter] with its text as the reader shows it.
