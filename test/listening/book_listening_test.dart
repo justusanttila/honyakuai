@@ -511,11 +511,12 @@ void main() {
       unawaited(listening.tryVoice('A bell rang.'));
       await settle();
       listening.pause();
-      await listening.waitAt((chapter: 'c1', block: 3, offset: 0));
+      listening.nextChapter();
+      await settle();
       expect(listening.isTrying, isFalse);
       await listening.endSample();
       expect(listening.status, ListeningStatus.paused);
-      expect(listening.place, (chapter: 'c1', block: 3, offset: 0));
+      expect(listening.place, (chapter: 'c2', block: 0, offset: 0));
       listening.dispose();
     });
 
@@ -589,7 +590,8 @@ void main() {
       expect(listening.words!.ranges, [(block: 2, start: 13, end: 26)]);
       listening.previous();
       expect(listening.words!.ranges.single, (block: 2, start: 0, end: 12));
-      await listening.waitAt((chapter: 'c1', block: 3, offset: 0));
+      listening.next();
+      listening.next();
       expect(listening.words!.ranges.single.block, 3);
       // Past the last sentence the next chapter follows.
       listening.next();

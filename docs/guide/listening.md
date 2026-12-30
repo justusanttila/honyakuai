@@ -19,7 +19,7 @@ order: 15
 <ul>
   <li>The round arrows go a sentence back or forward. The other buttons open the settings and close the player.</li>
   <li>Drag the player up or down if it covers what you read.</li>
-  <li>Turning a page by hand pauses the voice. Play then goes on from the page you see, or go back to where the voice was.</li>
+  <li>Turning a page by hand pauses the voice, and the sentence it stopped at stays underlined. The arrow that appears in the player takes you back there, or press play to go on from the page you see.</li>
   <li>To start somewhere else on the page, select a word there and choose <strong>Listen from here</strong>.</li>
   <li>On a computer, the space bar pauses and goes on.</li>
   <li>An orange or red ring round the play button means that the device makes speech only about as fast as you hear it, or slower, so there may be gaps.</li>

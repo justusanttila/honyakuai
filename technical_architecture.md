@@ -969,9 +969,11 @@ The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
 the words being read (`_MatchMarks.spoken`) and turns to the page the voice is
 on, also in the middle of a sentence; a selection, a search or a finger on the
 page holds that up. Turning a page by hand pauses the voice (`_turnedByHand`),
-unless the sentence being read ends there anyway. "Back to where the voice
-was" then leads there, and going on starts from the page shown
-(`_toggleVoice`), whose first sentence is marked (`_findTopWords`).
+unless the sentence being read ends there anyway. The sentence it was at stays
+marked, and an arrow in the bar points to that page and leads there
+(`_backToVoice`). The sentence buttons go on from the marked one, while play
+starts from the page shown (`_toggleVoice`), which moves the mark. A question
+asked aloud is about the page shown (`_topWords`).
 The voice's bar (`ListeningBar`) floats over the page for as long as the voice
 is on. The page stays still under it; the bar is dragged up or down instead, and
 its place is kept on the device (`listening_bar_place`). A ring
