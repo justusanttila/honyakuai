@@ -15,10 +15,12 @@ order: 7
 </ul>
 <p>Above the button, an estimate says about how many tokens of translation the selected chapters ask for. Thinking comes on top, and how much a model thinks depends on the model.</p>
 
-<p>Then tap <strong>Start translation</strong>. Chapters are sent in batches, and a chapter whose title isn't translated yet gets its title in the same request as its text. Titles that are translated already, or that you wrote yourself, stay. The progress bar creeps while the model thinks, then moves as the text streams in, by how much of the estimate has been written, and a run panel shows the batch being translated and how long the run has taken. When the run ends, its card shows the tokens sent and received, and how many of those received went to thinking and how many to writing. With OpenRouter and Venice it also shows what the run cost, and the average for a chapter when it translated several.</p>
+<p>Then tap <strong>Start translation</strong>. Chapters are sent in batches, and a chapter whose title isn't translated yet gets its title in the same request as its text. Titles that are translated already, or that you wrote yourself, stay. The progress bar creeps while the model thinks, then moves as the text streams in, by how much of the estimate has been written, and a run panel shows the batch being translated and how long the run has taken. When the run ends, its card shows the tokens sent and received, and how many of those received went to thinking and how many to writing.</p>
 
 <h3>Keep Browsing</h3>
 <p>A running translation doesn't hold you on its screen. Open other books, read, or import while it works; a small bar at the bottom of every page shows the run and opens it with a tap. Only the chapters still to be translated are locked.</p>
+
+<p>With OpenRouter and Venice, the card at the end of a run also shows what it <strong>cost</strong>, and the average for a chapter when it translated several.</p>
 
 <h3>The Queue</h3>
 <p>To translate several books, one after another, choose chapters in another book and tap <strong>Add to queue</strong>, or use <strong>Queue untranslated</strong> in the chapter list's ⋮ menu. Chapters waiting in the queue are coloured in the list. <strong>Stop</strong> pauses the queue, and a paused queue is kept until you start it again, even after the app is closed. A book that fails is flagged and the queue moves on. A queued book's page says how many books go before it, whether the queue is paused, or why its run failed, with <strong>Resume</strong> or <strong>Retry</strong> beside it.</p>
