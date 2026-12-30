@@ -881,6 +881,9 @@ sentences, and `ChatComposerStyle.actionFor` to the chats' fields. The text
 comes in at the cursor and is never sent by itself. The app has one
 `Dictation` (`dictationProvider`), so a second field takes over from the
 first, and it lets go of the model after a minute.
+It listens with the headset's microphone when one is on, also over Bluetooth,
+which takes a second or two (`DictationStatus.starting`); a phone in a pocket
+hears nothing.
 The microphone on the voice's bar does send: `_askAloud`
 (reader_listening.dart) pauses the voice, takes the sentence it was at and
 the first and last paragraph of the page, and opens the selection panel with
