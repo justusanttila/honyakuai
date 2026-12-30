@@ -59,7 +59,7 @@ dependencies:
   multi_provider_ai:
     git:
       url: https://github.com/justusanttila/multi_provider_ai.git
-      ref: 3b3f64a790576570c7835a95c0081a2a7fa65695
+      ref: cf543a5621844def71b579d7f211c3f1a55688c6
 
   # Chat surface for the editing assistant
   conversation_ui:
@@ -77,7 +77,7 @@ dependencies:
   encrypted_sync:
     git:
       url: https://github.com/justusanttila/encrypted_sync.git
-      ref: 79f44ce25770daef93f3b1a9247fabc17433a310
+      ref: e21ab8f4df464a98e65b9aa8cc3af8e78a87eca1
 
   # The update check and in-app install, shared by Anttila.dev apps
   anttila_updater:
