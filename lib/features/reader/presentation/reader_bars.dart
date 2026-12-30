@@ -26,6 +26,15 @@ class _SystemSwipeEdges extends StatelessWidget {
   /// the edge.
   static const _phoneBottom = 48.0;
 
+  /// The same for the voice's bar, which lies low on the screen and would be
+  /// hard to take hold of above [bottomOf]. It is as high as Android's own
+  /// swipes start, whatever the system reports.
+  static double barBottomOf(BuildContext context) =>
+      switch (defaultTargetPlatform) {
+        TargetPlatform.android || TargetPlatform.iOS => 32,
+        _ => MediaQuery.systemGestureInsetsOf(context).bottom,
+      };
+
   @override
   Widget build(BuildContext context) {
     final insets = MediaQuery.systemGestureInsetsOf(context);

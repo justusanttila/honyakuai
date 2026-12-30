@@ -40,6 +40,9 @@ class ListeningBar extends StatelessWidget {
   /// under it.
   static const height = 84.0;
 
+  /// How far that curve stands out under the rest of the bar.
+  static const curveUnder = (height - _BarShape._barHeight) / 2;
+
   /// Just the room its buttons need, three on each side of the play button,
   /// so that it covers little of the page.
   static const _maxWidth = 344.0;

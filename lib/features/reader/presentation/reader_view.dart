@@ -2301,7 +2301,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           Positioned.fill(
             child: MovableBar(
               place: _voiceBarPlace,
-              systemBottom: _SystemSwipeEdges.bottomOf(context),
+              systemBottom: _SystemSwipeEdges.barBottomOf(context),
               onMoved: (place) {
                 setState(() => _voiceBarPlace = place);
                 unawaited(

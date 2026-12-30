@@ -992,7 +992,9 @@ starts from the page shown (`_toggleVoice`), which moves the mark. A question
 asked aloud is about the page shown (`_topWords`).
 The voice's bar (`ListeningBar`) floats over the page for as long as the voice
 is on. The page stays still under it; the bar is dragged up or down instead, and
-its place is kept on the device (`listening_bar_place`). A ring
+its place is kept on the device (`listening_bar_place`). Drags from the lowest
+32 px of a phone's screen are the system's (`_SystemSwipeEdges.barBottomOf`),
+and the bar rests above them (`MovableBar`). A ring
 round its play button tells when speech is made about as slowly as it is heard,
 or slower (`BookListening.keepsUp`).
 Pages the voice turns count as read. With the app out of view no frame is
