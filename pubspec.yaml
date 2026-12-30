@@ -1,7 +1,7 @@
 name: honyakuai
 publish_to: 'none'
 description: Multiplatform AI novel translator (JP -> EN) with glossary and EPUB support.
-version: 1.0.0+38
+version: 1.0.0+39
 environment:
   sdk: '>=3.10.4 <4.0.0'
   flutter: '>=3.24.0'
