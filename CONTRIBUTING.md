@@ -13,8 +13,8 @@ it.
 ## Building
 
 The shared packages (`multi_provider_ai`, `conversation_ui`,
-`drift_row_sync`, `encrypted_sync`, `anttila_updater`, `account_databases`
-and `read_aloud`) come from their own repositories, each at the commit
+`drift_row_sync`, `encrypted_sync`, `anttila_updater`, `account_databases`,
+`read_aloud` and `speech_input`) come from their own repositories, each at the commit
 `pubspec.yaml` pins. To change one together with the app, check it out and
 point a `pubspec_overrides.yaml` at it. [technical_architecture.md](technical_architecture.md)
 describes how it is built.
@@ -57,8 +57,8 @@ build that has the same one.
 
 Both read `PACKAGES_TOKEN`, a token that can read the shared packages
 (`multi_provider_ai`, `conversation_ui`, `drift_row_sync`, `encrypted_sync`,
-`anttila_updater`, `account_databases` and `read_aloud`), which are checked out at the
-commits `pubspec.yaml` pins. `Build` also reads:
+`anttila_updater`, `account_databases`, `read_aloud` and `speech_input`),
+which are checked out at the commits `pubspec.yaml` pins. `Build` also reads:
 
 - `ANDROID_KEYSTORE` (the .jks file, base64), `ANDROID_KEYSTORE_PASSWORD`,
   `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`: the APK's signing key.

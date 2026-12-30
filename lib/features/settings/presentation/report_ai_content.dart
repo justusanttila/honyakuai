@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../dictation/presentation/dictate_button.dart';
 import '../../../core/beta.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 import '../../../core/providers/settings_provider.dart';
@@ -161,17 +162,21 @@ class _ReportAiContentDialogState extends ConsumerState<ReportAiContentDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              TextField(
-                key: const Key('ai-report-note'),
+              WithDictation(
                 controller: _note,
-                enabled: !_sending,
-                minLines: 2,
-                maxLines: 5,
-                maxLength: 4000,
-                decoration: const InputDecoration(
-                  labelText: 'What happened (optional)',
-                  alignLabelWithHint: true,
-                  border: OutlineInputBorder(),
+                builder: (context, microphone) => TextField(
+                  key: const Key('ai-report-note'),
+                  controller: _note,
+                  enabled: !_sending,
+                  minLines: 2,
+                  maxLines: 5,
+                  maxLength: 4000,
+                  decoration: InputDecoration(
+                    suffixIcon: microphone,
+                    labelText: 'What happened (optional)',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
                 ),
               ),
               Text(

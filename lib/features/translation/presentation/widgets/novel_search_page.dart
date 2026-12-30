@@ -539,7 +539,7 @@ class _NovelSearchPageState extends ConsumerState<NovelSearchPage>
                                   : 'Reply, refine or ask…',
                               submitInsideField: true,
                               decoration: ChatComposerStyle.decoration(context),
-                              actionBuilder: ChatComposerStyle.action,
+                              actionBuilder: ChatComposerStyle.actionFor(_text),
                               submitOnEnter: true,
                               onSubmit: _send,
                               onCancel: search.stop,

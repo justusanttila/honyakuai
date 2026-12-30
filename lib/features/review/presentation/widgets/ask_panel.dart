@@ -40,7 +40,9 @@ import 'searchable_source.dart';
 ///
 /// With [startEditing] it opens with the paragraphs ready to type in,
 /// without asking the model anything. [onBack] leaves those for what was
-/// there before the panel, [onFlag] flags them instead, and [onClosed] is told when the panel is done.
+/// there before the panel. With [heardOn] the question was asked aloud about
+/// the page of those paragraphs, and [selection] is where the voice was.
+/// [onFlag] flags them instead, and [onClosed] is told when the panel is done.
 /// [openAssistant] brings the Assistant tab into view, for a conversation
 /// taken along to it.
 Future<AskPanel?> loadAskPanel(
@@ -62,6 +64,7 @@ Future<AskPanel?> loadAskPanel(
   bool startEditing = false,
   VoidCallback? onFlag,
   bool flagged = false,
+  ({int first, int last})? heardOn,
 }) async {
   final snacks = Snacks.of(context);
   final ai = ref.read(aiServiceProvider);
@@ -97,6 +100,7 @@ Future<AskPanel?> loadAskPanel(
       place: place,
       glossary: glossary,
       inSource: inSource,
+      heardOn: heardOn,
     );
   } catch (_) {
     passage = null;
@@ -162,7 +166,8 @@ Future<AskPanel?> loadAskPanel(
             backend: ai.toolBackend!,
             model: ai.model,
             database: database,
-            systemPrompt: PassageExplainer.followUpPromptFor,
+            systemPrompt: (pair) =>
+                PassageExplainer.followUpPromptFor(pair, spoken: about.spoken),
             toolNames: PassageExplainer.followUpTools,
             // Nothing from after the passage: it would give away what
             // comes later.
@@ -834,7 +839,7 @@ class AskPanelState extends State<AskPanel> {
       status: _subscription != null ? _status : _chat?.activity,
       submitInsideField: true,
       decoration: ChatComposerStyle.decoration(context),
-      actionBuilder: ChatComposerStyle.action,
+      actionBuilder: ChatComposerStyle.actionFor(_question),
       submitOnEnter: true,
       onSubmit: _send,
       onCancel: _stop,

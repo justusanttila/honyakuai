@@ -183,16 +183,155 @@ mixin _Listening on ConsumerState<ReaderView> {
     ).where((sentence) => place.offset < sentence.end).firstOrNull?.of(text);
   }
 
-  BookListening get _voice => _listening ??= BookListening(
-    output: ref.read(speechOutputProvider)(),
-    book: () => _bookNow,
-    load: _state._textForSearch,
-    settings: () => ref.read(listeningSettingsProvider),
-    spellings: () async => (await _pronunciations).spellings,
-    onMoved: _followVoice,
-    renew: _renewBook,
-    waitForNext: _waitForNext,
-  )..addListener(_voiceChanged);
+  BookListening get _voice => _listening ??= _makeVoice();
+
+  BookListening _makeVoice() {
+    if (dictationInBuild) {
+      final dictation = ref.read(dictationProvider);
+      dictation.addListener(_dictationChanged);
+      _dictation = dictation;
+    }
+    return BookListening(
+      output: ref.read(speechOutputProvider)(),
+      book: () => _bookNow,
+      load: _state._textForSearch,
+      settings: () => ref.read(listeningSettingsProvider),
+      spellings: () async => (await _pronunciations).spellings,
+      onMoved: _followVoice,
+      renew: _renewBook,
+      waitForNext: _waitForNext,
+    )..addListener(_voiceChanged);
+  }
+
+  /// Writes down what the reader says, in a build that can.
+  Dictation? _dictation;
+
+  /// Whether a question about the page is being spoken or written down.
+  bool get _asksAloud =>
+      _dictation != null && identical(_dictation!.owner, this);
+
+  /// The voice is quiet while the reader speaks, here or into a field.
+  void _dictationChanged() {
+    if (!mounted) return;
+    if (!_dictation!.isIdle && (_listening?.isGoing ?? false)) {
+      _listening!.pause();
+    }
+    setState(() {});
+  }
+
+  /// The microphone on the voice's bar: the first tap records a question
+  /// about the page, the second has it answered.
+  Future<void> _askAloud() async {
+    final dictation = _dictation!;
+    if (_asksAloud) return dictation.finish();
+    final snacks = Snacks.of(_state._pageAreaKey.currentContext ?? context);
+    if (ref.read(aiServiceProvider) == null) {
+      snacks.warning('Choose a model in Settings first.');
+      return;
+    }
+    // What was heard when the reader stopped, also if the page is another
+    // one once the question is there.
+    final asked = _askedAbout();
+    if (asked == null) {
+      snacks.info('There is nothing translated on this page to ask about.');
+      return;
+    }
+    final question = await dictate(dictation, this, snacks);
+    if (question == null || !mounted) return;
+    // A panel that is open is about other words.
+    if (_state._picked != null) {
+      setState(_state._dropPicked);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+    final (:ranges, :passages, :place, :first, :last) = asked;
+    setState(() {
+      _state._dropPageSelection();
+      // The page marks the words itself.
+      _state._held = true;
+      _state._pickedRanges = ranges;
+      _state._picked = PanelSelection(
+        text: ranges.map((range) => range.words).join(' '),
+        passages: passages,
+        place: place,
+        flagged: _state._flaggedOnChapter,
+        spoken: (question: question, first: first, last: last),
+      );
+    });
+    _state._setChrome(false);
+  }
+
+  /// The sentence the voice is at, or that it goes on with on a page turned
+  /// to by hand, and the first and last paragraph of the page. Null for a
+  /// page without a translation.
+  ({
+    List<_HeldRange> ranges,
+    List<SelectedPassage> passages,
+    SelectedPlace? place,
+    int first,
+    int last,
+  })?
+  _askedAbout() {
+    final onScreen = _state._pagesOnScreen;
+    if (onScreen == null || onScreen.$1.isMissing) return null;
+    final (chapter, pages) = onScreen;
+    ReaderTextBlock? told(int block) => switch (chapter.blocks[block]) {
+      final ReaderTextBlock text when text.ref != null => text,
+      _ => null,
+    };
+    // Chapter titles have nothing to ask about.
+    var ranges = [
+      for (final range in _spokenRanges(chapter))
+        if (told(range.block) != null) range,
+    ];
+    final slices = [
+      for (final page in pages)
+        for (final item in page.items)
+          if (item is TextSlice && told(item.block) != null) item,
+    ];
+    if (slices.isEmpty) return null;
+    if (ranges.isEmpty) {
+      final top = slices.first;
+      final text = told(top.block)!.text.plain;
+      final sentence = splitSentences(
+        text,
+      ).where((sentence) => top.start < sentence.end).firstOrNull;
+      final (start, end) = sentence == null
+          ? (top.start, top.end)
+          : (sentence.start, sentence.end);
+      ranges = [
+        _HeldRange(
+          chapter.key,
+          top.block,
+          start,
+          end,
+          text.substring(start, end),
+        ),
+      ];
+    }
+    final index = told(ranges.first.block)!.ref!.chapterIndex;
+    ranges = [
+      for (final range in ranges)
+        if (told(range.block)!.ref!.chapterIndex == index) range,
+    ];
+    final numbers = [
+      for (final slice in slices)
+        if (told(slice.block)!.ref! case final ref
+            when ref.chapterIndex == index)
+          ref.number,
+      for (final range in ranges) told(range.block)!.ref!.number,
+    ];
+    return (
+      ranges: ranges,
+      passages: [
+        for (final range in ranges)
+          SelectedPassage(told(range.block)!.ref!, range.words),
+      ],
+      place: _ReaderViewState._placeOf(chapter, ranges),
+      first: numbers.reduce(math.min),
+      last: numbers.reduce(math.max),
+    );
+  }
 
   /// The book as the voice knows it. Out of view nothing is built, so what
   /// is loaded or translated meanwhile isn't in the reader's own.
@@ -279,6 +418,8 @@ mixin _Listening on ConsumerState<ReaderView> {
     final voice = _listening!;
     final was = _voiceWas;
     _voiceWas = voice.status;
+    // Going on with the book, or turning the voice off, drops the question.
+    if (_asksAloud && (voice.isGoing || !voice.isOn)) _dictation!.cancel();
     if (_hidesBars && voice.status == ListeningStatus.playing) {
       _hidesBars = false;
       _state._setChrome(false);
@@ -572,11 +713,40 @@ mixin _Listening on ConsumerState<ReaderView> {
       onPrevious: () => _moveVoice(voice.previous, fromPage: true),
       onNext: () => _moveVoice(voice.next, fromPage: true),
       onSettings: () => unawaited(_showListening()),
+      microphone: ref.watch(canDictateProvider) ? _microphone(colors) : null,
+    );
+  }
+
+  Widget _microphone(ReaderColors colors) {
+    final dictation = _dictation!;
+    final status = _asksAloud ? dictation.status : DictationStatus.idle;
+    return IconButton(
+      key: const Key('listening-ask'),
+      tooltip: switch (status) {
+        DictationStatus.idle => 'Ask about this page aloud',
+        DictationStatus.writing => dictationTooltip(status),
+        _ => 'Ask',
+      },
+      onPressed: status == DictationStatus.writing
+          ? null
+          : () => unawaited(_askAloud()),
+      icon: DictationIcon(
+        status: status,
+        level: dictation.level,
+        color: colors.muted,
+      ),
     );
   }
 
   /// What is said over the voice's bar, if anything.
-  Widget? _voiceChip(ReaderColors colors) => _awayFromVoice
+  Widget? _voiceChip(ReaderColors colors) => _asksAloud
+      ? ListeningChip(
+          colors: colors,
+          text: _dictation!.status == DictationStatus.writing
+              ? 'Writing it down…'
+              : 'Ask your question, then tap again',
+        )
+      : _awayFromVoice
       ? ListeningChip(
           colors: colors,
           text: 'Back to where the voice was',
@@ -637,6 +807,12 @@ mixin _Listening on ConsumerState<ReaderView> {
 
   void _endListening() {
     _followsSoon?.cancel();
+    if (_dictation case final dictation?) {
+      dictation.removeListener(_dictationChanged);
+      // Buttons that listen to it can't be told while the tree is taken down.
+      unawaited(Future.microtask(() => dictation.cancelFor(this)));
+      _dictation = null;
+    }
     _player.hide();
     _listening?.removeListener(_voiceChanged);
     _listening?.dispose();

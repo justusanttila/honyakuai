@@ -309,7 +309,7 @@ class _EditorChatPanelState extends ConsumerState<EditorChatPanel>
                 status: chat.activity,
                 submitInsideField: true,
                 decoration: ChatComposerStyle.decoration(context),
-                actionBuilder: ChatComposerStyle.action,
+                actionBuilder: ChatComposerStyle.actionFor(_text),
                 submitOnEnter: true,
                 onSubmit: (text) => _send(chat, text),
                 onCancel: chat.cancel,

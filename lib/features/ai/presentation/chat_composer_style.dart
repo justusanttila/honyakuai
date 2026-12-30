@@ -2,6 +2,8 @@ import 'package:conversation_ui/conversation_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../dictation/presentation/dictate_button.dart';
+
 /// The chat composers' look, taken from ChapterAI's prompt field: a filled
 /// pill-shaped field with the send or stop button inside it at the trailing
 /// end, centred on the field.
@@ -42,6 +44,24 @@ abstract final class ChatComposerStyle {
   /// Segoe UI, the Windows font, has more room above its letters than below,
   /// so a line centred by its box looks too low. The fields lift it by 2.
   static bool get _windows => defaultTargetPlatform == TargetPlatform.windows;
+
+  /// [action] with a microphone before it that writes in [controller], where
+  /// the app can take dictation. It goes while the model answers.
+  static ComposerActionBuilder actionFor(TextEditingController controller) =>
+      (context, action) => WithDictation(
+        controller: controller,
+        builder: (context, microphone) {
+          final button = ChatComposerStyle.action(context, action);
+          if (microphone == null) return button;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (action.kind != ComposerActionKind.stop) microphone,
+              button,
+            ],
+          );
+        },
+      );
 
   /// Send is a faded paper plane; stop is a small square inside a spinning
   /// ring, so the button also shows that the model is working.

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../dictation/presentation/dictate_button.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 import '../../../core/providers/ai_service_provider.dart';
 import '../../../services/app_logger.dart';
@@ -27,6 +28,7 @@ class PanelSelection {
     this.flagged = const {},
     this.original = false,
     this.untranslated = false,
+    this.spoken,
   });
 
   /// The selected words, as shown.
@@ -47,6 +49,11 @@ class PanelSelection {
 
   /// The words are original text that has no translation yet.
   final bool untranslated;
+
+  /// What the reader asked aloud while listening. The words are then where
+  /// the voice was, and the question is about the page, from its [first] to
+  /// its [last] paragraph.
+  final ({String question, int first, int last})? spoken;
 }
 
 /// What the panel shows over its bottom edge.
@@ -58,7 +65,8 @@ enum _View { small, ask, flag }
 /// explain, edit or open them in Review. Nothing goes to the AI until one is
 /// tapped or a question is sent. The same panel then grows with the answer or
 /// the paragraphs to type in, over a page that
-/// can be scrolled but keeps its place. Flag is under the
+/// can be scrolled but keeps its place. A question that was asked aloud is
+/// answered at once. Flag is under the
 /// paragraphs, for a fix left for later.
 class SelectionPanel extends ConsumerStatefulWidget {
   const SelectionPanel({
@@ -153,6 +161,13 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
   void initState() {
     super.initState();
     _field.addListener(_fieldFocusChanged);
+    if (widget.selection.spoken case final spoken?) {
+      // It stays in the field if it can't be asked.
+      _question.text = spoken.question;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openAsk(question: spoken.question));
+      });
+    }
   }
 
   @override
@@ -260,6 +275,10 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
         inSource: selection.untranslated,
         original: selection.original,
         startEditing: edit,
+        heardOn: switch (selection.spoken) {
+          final spoken? => (first: spoken.first, last: spoken.last),
+          null => null,
+        },
         onFlag: _openFlag,
         flagged: _allFlagged(selection),
         openAssistant: widget.openAssistant,
@@ -539,7 +558,7 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
               hintText: 'Ask about this…',
               submitInsideField: true,
               decoration: ChatComposerStyle.decoration(context),
-              actionBuilder: ChatComposerStyle.action,
+              actionBuilder: ChatComposerStyle.actionFor(_question),
               submitOnEnter: true,
               onSubmit: (text) => _openAsk(question: text),
             ),
@@ -580,22 +599,26 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
                   bindings: {
                     const SingleActivator(LogicalKeyboardKey.enter): _saveFlag,
                   },
-                  child: TextField(
-                    key: const ValueKey('flag-note'),
+                  child: WithDictation(
                     controller: _note,
-                    minLines: 1,
-                    maxLines: 4,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: 'Add a note (optional)',
-                      // Dim, so it never reads as typed text.
-                      hintStyle: TextStyle(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.4,
+                    builder: (context, microphone) => TextField(
+                      key: const ValueKey('flag-note'),
+                      controller: _note,
+                      minLines: 1,
+                      maxLines: 4,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        suffixIcon: microphone,
+                        isDense: true,
+                        hintText: 'Add a note (optional)',
+                        // Dim, so it never reads as typed text.
+                        hintStyle: TextStyle(
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.4,
+                          ),
                         ),
+                        border: const OutlineInputBorder(),
                       ),
-                      border: const OutlineInputBorder(),
                     ),
                   ),
                 ),

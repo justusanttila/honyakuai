@@ -29,7 +29,13 @@ class ExplainContext {
     this.inSource = false,
     this.untranslated = false,
     this.languages = LanguagePair.japaneseToEnglish,
+    this.spoken = false,
   });
+
+  /// The reader asked aloud while listening: about the page in front of
+  /// them, which is the passage here, with the sentence the voice was at in
+  /// place of selected words.
+  final bool spoken;
 
   /// The book is read as is, in its own language: the passage is the
   /// original only, and the reader wants to understand it, not a
@@ -70,6 +76,10 @@ class ExplainContext {
   /// The context for [selection] in the paragraphs [first] to [last] (by
   /// number) of [document]. Null when the
   /// paragraphs are not in the chapter.
+  ///
+  /// With [heardOn], the first and last paragraph of the page the reader
+  /// was listening to, it is for a question they asked aloud: the whole
+  /// page goes along, and nothing after it.
   static ExplainContext? fromDocument(
     ChapterText document, {
     required int first,
@@ -80,6 +90,7 @@ class ExplainContext {
     bool inSource = false,
     bool untranslated = false,
     LanguagePair languages = LanguagePair.japaneseToEnglish,
+    ({int first, int last})? heardOn,
   }) {
     final paragraphs = document.paragraphs;
     final end = last ?? first;
@@ -88,17 +99,24 @@ class ExplainContext {
     if (from < 0 || to < from) return null;
     final target = paragraphs.sublist(from, to + 1);
     final cleanSelection = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
+    var start = from;
+    var stop = to + paragraphsAfter;
+    if (heardOn != null) {
+      final top = document.indexOf(heardOn.first);
+      if (top >= 0) start = math.min(from, top);
+      stop = math.max(to, document.indexOf(heardOn.last));
+    }
+    start = math.max(0, start - paragraphsBefore);
+    stop = math.min(paragraphs.length, stop + 1);
     return ExplainContext(
       selection: cleanSelection,
       place: place,
-      before: paragraphs.sublist(math.max(0, from - paragraphsBefore), from),
+      before: paragraphs.sublist(start, from),
       target: target,
-      after: paragraphs.sublist(
-        to + 1,
-        math.min(paragraphs.length, to + 1 + paragraphsAfter),
-      ),
+      after: paragraphs.sublist(to + 1, stop),
+      spoken: heardOn != null,
       glossary: glossaryFor(
-        target,
+        heardOn == null ? target : paragraphs.sublist(start, stop),
         cleanSelection,
         glossary,
         languages: languages,
@@ -148,18 +166,38 @@ class ExplainContext {
     final t = languages.target.name;
     final src = languages.source.code.split('-').first.toUpperCase();
     final tgt = languages.target.code.split('-').first.toUpperCase();
-    final out = StringBuffer()
-      ..writeln(
-        inSource
-            ? 'Selected words of the $s source: "$selection"'
-            : 'Selected words: "$selection"',
-      )
-      ..writeln(_whichWords)
-      ..writeln()
-      ..writeln(
-        'The passage, paragraph by paragraph ($s source, then the '
-        '$t translation). Paragraphs marked with * hold the selection.',
-      );
+    final out = StringBuffer();
+    if (spoken) {
+      out
+        ..writeln(
+          'The reader is listening to the book read aloud and stopped to ask '
+          'something about the page. The voice was at: "$selection"',
+        )
+        ..writeln('That is in $where.${place == null ? '' : ' ${place!.told}'}')
+        ..writeln(
+          'What they ask can be about anything on the page, most likely '
+          'something just read.',
+        )
+        ..writeln()
+        ..writeln(
+          'The page, with a few paragraphs before it, paragraph by paragraph '
+          '($s source, then the $t translation). The voice was in those '
+          'marked with *.',
+        );
+    } else {
+      out
+        ..writeln(
+          inSource
+              ? 'Selected words of the $s source: "$selection"'
+              : 'Selected words: "$selection"',
+        )
+        ..writeln(_whichWords)
+        ..writeln()
+        ..writeln(
+          'The passage, paragraph by paragraph ($s source, then the '
+          '$t translation). Paragraphs marked with * hold the selection.',
+        );
+    }
     void write(ChapterParagraph p, {bool selected = false}) {
       out
         ..writeln()
@@ -189,6 +227,17 @@ class ExplainContext {
           '${e.preferredEnglish}${notes.isEmpty ? '' : ' — ${_oneLine(notes)}'}',
         );
       }
+    }
+    if (spoken) {
+      out
+        ..writeln()
+        ..writeln(
+          'The question was spoken and written down by speech recognition, '
+          'so words in it can be misheard, names most of all ("old Marie" for '
+          '"Olmari"). Take an odd word as the name or word of the page it sounds '
+          'like. If you had to guess what they meant, say in a few words how '
+          'you took it.',
+        );
     }
     return out.toString().trimRight();
   }
@@ -417,7 +466,10 @@ class PassageExplainer {
 
   /// The system prompt once the reader writes back and the model gets
   /// [followUpTools]: [conversationPromptFor] with the rules for changes.
-  static String followUpPromptFor(LanguagePair pair) {
+  ///
+  /// With [spoken] the reader asked aloud, and a name they said may be
+  /// spelled like none in the book.
+  static String followUpPromptFor(LanguagePair pair, {bool spoken = false}) {
     final target = pair.target.name;
     final source = pair.source.name;
     return '${conversationPromptFor(pair)}\n\n'
@@ -468,8 +520,16 @@ class PassageExplainer {
         'do not write the new text out as well. Its result comes once they '
         'have decided and says what became of it, so a change that went '
         'through is no longer up for approval. If one was rejected, do not '
-        'repeat it.';
+        'repeat it.'
+        '${spoken ? _spokenNames : ''}';
   }
+
+  /// The glossary is searched by its letters, which finds nothing for a name
+  /// that was misheard.
+  static const _spokenNames =
+      '\n- The question was spoken. When a name in it is none of those on the '
+      'page, call list_glossary without a query to see every name of the '
+      'series, and take the one that sounds closest.';
 
   /// The messages an [EditorChat] goes on from: the passage, marked so a
   /// stored chat shows only the question, and the [turns] about it.

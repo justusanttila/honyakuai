@@ -12,6 +12,8 @@ import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import '../../../ai/domain/services/ai_service.dart' show AIProvider;
 import '../../../../core/database/app_database.dart';
 import '../../../../core/providers/database_provider.dart';
+import '../../../dictation/dictation_beta.dart';
+import '../../../dictation/dictation_providers.dart';
 import '../../../library_chat/domain/library_chat_files.dart';
 import '../../../../core/providers/translation_providers.dart';
 import '../../../projects/presentation/project_controller.dart';
@@ -36,6 +38,7 @@ import '../../../../core/presentation/card_actions.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 
 part 'settings_screen_ai_section.dart';
+part 'settings_screen_speaking_section.dart';
 part 'settings_screen_translation_section.dart';
 part 'settings_screen_data_section.dart';
 
@@ -150,6 +153,10 @@ class SettingsScreen extends HookConsumerWidget {
               children: [
                 const _AppearanceSection(),
                 const SizedBox(height: 16),
+                if (dictationInBuild) ...[
+                  const _SpeakingSection(),
+                  const SizedBox(height: 16),
+                ],
                 if (BackgroundWork.instance.isSupported) ...[
                   const _BackgroundWorkSection(),
                   const SizedBox(height: 16),

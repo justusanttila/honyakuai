@@ -46,19 +46,23 @@ class _ParagraphNoteDialogState extends State<ParagraphNoteDialog> {
       ),
       content: SizedBox(
         width: 480,
-        child: TextField(
-          key: const ValueKey('review-note-field'),
+        child: WithDictation(
           controller: _note,
-          autofocus: true,
-          minLines: 1,
-          maxLines: 4,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _save(),
-          decoration: InputDecoration(
-            labelText: 'What seems off? (optional)',
-            hintText: 'Wrong name, unclear, sounds unnatural…',
-            hintStyle: TextStyle(color: hint.withValues(alpha: 0.55)),
-            border: const OutlineInputBorder(),
+          builder: (context, microphone) => TextField(
+            key: const ValueKey('review-note-field'),
+            controller: _note,
+            autofocus: true,
+            minLines: 1,
+            maxLines: 4,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _save(),
+            decoration: InputDecoration(
+              suffixIcon: microphone,
+              labelText: 'What seems off? (optional)',
+              hintText: 'Wrong name, unclear, sounds unnatural…',
+              hintStyle: TextStyle(color: hint.withValues(alpha: 0.55)),
+              border: const OutlineInputBorder(),
+            ),
           ),
         ),
       ),

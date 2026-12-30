@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../dictation/presentation/dictate_button.dart';
 import '../../../core/beta.dart';
 import '../../../core/presentation/app_snack_bar.dart';
 import '../../report/problem_report.dart';
@@ -157,16 +158,20 @@ class _ReportProblemDialogState extends ConsumerState<ReportProblemDialog> {
                     : (kind) => setState(() => _kind = kind ?? _kind),
               ),
               const SizedBox(height: 12),
-              TextField(
+              WithDictation(
                 controller: _message,
-                enabled: !_sending,
-                minLines: 3,
-                maxLines: 8,
-                maxLength: 4000,
-                decoration: const InputDecoration(
-                  labelText: 'What happened',
-                  hintText: 'What you did, what you expected, what you saw',
-                  alignLabelWithHint: true,
+                builder: (context, microphone) => TextField(
+                  controller: _message,
+                  enabled: !_sending,
+                  minLines: 3,
+                  maxLines: 8,
+                  maxLength: 4000,
+                  decoration: InputDecoration(
+                    suffixIcon: microphone,
+                    labelText: 'What happened',
+                    hintText: 'What you did, what you expected, what you saw',
+                    alignLabelWithHint: true,
+                  ),
                 ),
               ),
               TextField(
