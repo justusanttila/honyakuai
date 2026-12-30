@@ -893,7 +893,19 @@ with the original, and tells the model that the question was spoken and names
 may be misheard; `followUpPromptFor` has it look at the whole glossary for
 one, since `list_glossary` only finds what is spelled right. Going on with
 the book drops the question.
-The microphone permission and the plugins are in every build, beta or not.
+On Android a question can also be asked with headphones alone, while the voice
+is paused: three presses, or the skip back that headphones make of them
+(`ListeningService.headphones`, `_askByButton`). A chime says that the
+microphone is on, one press ends it, two forget it. A Bluetooth headset may
+take the recording for a call and hang up when pressed, which counts as that
+one press (`asked`). Until the book is read on or moved, the next question goes
+on in the same conversation. This works with the screen off too. Android allows
+it because the player's service is of the type `microphone` as well, which it
+can only become in view (`mayHear`, `PhonePlayer.hearsUnseen`). Flutter builds
+nothing then, so while an answer is awaited `_drawUnseen` has the panel built
+that asks for it; the page is the paragraphs around the voice
+(`_askedUnseen`), and what goes wrong is said by the voice.
+The microphone permissions and the plugins are in every build, beta or not.
 
 **Reading aloud** (`lib/features/listening`) works for English
 translations only: the reader has no button for it in other languages. The

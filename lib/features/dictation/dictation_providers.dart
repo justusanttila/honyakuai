@@ -213,9 +213,14 @@ final canDictateProvider = Provider<bool>((ref) {
 /// The device's microphone.
 final microphoneProvider = Provider<Microphone>((ref) => DeviceMicrophone());
 
+/// Asks for a recording that goes on with the app out of view, when
+/// [recordsUnseen] says so.
+abstract interface class UnseenSpeaker {
+  bool get recordsUnseen;
+}
+
 /// The app's one dictation, for whichever field or page is spoken to. With
-/// the app out of view the microphone hears nothing, so a recording ends
-/// there.
+/// the app out of view a recording ends, but for that of an [UnseenSpeaker].
 final dictationProvider = Provider<Dictation>((ref) {
   final dictation = Dictation(
     microphone: ref.watch(microphoneProvider),
@@ -244,7 +249,13 @@ final dictationProvider = Provider<Dictation>((ref) {
     dictationSettingsProvider,
     (_, _) => unawaited(dictation.unload()),
   );
-  final lifecycle = AppLifecycleListener(onHide: dictation.finish);
+  final lifecycle = AppLifecycleListener(
+    onHide: () {
+      final owner = dictation.owner;
+      if (owner is UnseenSpeaker && owner.recordsUnseen) return;
+      dictation.finish();
+    },
+  );
   ref.onDispose(() {
     lifecycle.dispose();
     dictation.dispose();

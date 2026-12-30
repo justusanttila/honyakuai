@@ -1015,6 +1015,202 @@ void main() {
       await leave(tester);
     });
 
+    group('started with three presses of the headphones', () {
+      late List<MethodCall> sent;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      setUp(() {
+        sent = [];
+        messenger.setMockMethodCallHandler(PhonePlayer.channel, (call) async {
+          sent.add(call);
+          return null;
+        });
+      });
+      tearDown(
+        () => messenger.setMockMethodCallHandler(PhonePlayer.channel, null),
+      );
+
+      Future<void> press(
+        WidgetTester tester,
+        String button, [
+        Object? argument,
+      ]) => messenger.handlePlatformMessage(
+        PhonePlayer.channel.name,
+        PhonePlayer.channel.codec.encodeMethodCall(
+          MethodCall(button, argument),
+        ),
+        (_) {},
+      );
+
+      bool chimed() => sent.any((call) => call.method == 'chime');
+      bool shown(String what) =>
+          (sent.lastWhere((call) => call.method == 'show').arguments
+                  as Map<Object?, Object?>)[what]!
+              as bool;
+
+      void turnScreen(WidgetTester tester, {required bool on}) {
+        const states = [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ];
+        for (final state in on ? states.reversed.skip(1) : states) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        if (on) {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+        }
+      }
+
+      /// Time goes by, and only what the app builds itself is built.
+      Future<void> unseen(WidgetTester tester) async {
+        for (var i = 0; i < 12; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.binding.delayed(const Duration(milliseconds: 250));
+        }
+      }
+
+      testWidgets('it chimes once it hears, and the next one goes on with the '
+          'conversation', (tester) async {
+        backend = QueueBackend([
+          mpa.ToolTurn(text: 'The narrator.'),
+          mpa.ToolTurn(text: 'He is a hunter.'),
+        ]);
+        await read(tester);
+        await press(tester, 'pause');
+        await settle(tester);
+        expect(shown('asks'), isTrue);
+        final starting = dictation.starting = Completer<void>();
+        await press(tester, 'ask');
+        await settle(tester);
+        expect(shown('asking'), isTrue);
+        expect(chimed(), isFalse);
+        // A press too many doesn't end it before it began.
+        await press(tester, 'play');
+        starting.complete();
+        await settle(tester);
+        expect(chimed(), isTrue);
+        expect(dictation.isOn, isTrue);
+
+        await press(tester, 'play');
+        await settle(tester);
+        await settle(tester);
+        expect(dictation.isOn, isFalse);
+        expect(speech.said.last, 'The narrator.');
+        expect(shown('asking'), isFalse);
+        speech.speakNext();
+        await settle(tester);
+
+        dictation.says = 'What does he do?';
+        await press(tester, 'ask');
+        await settle(tester);
+        await press(tester, 'asked');
+        await settle(tester);
+        await settle(tester);
+        expect(speech.said.last, 'He is a hunter.');
+        expect(backend.requests.last.map((message) => message.content), [
+          anything,
+          contains('Who is that?'),
+          contains('The narrator.'),
+          contains('What does he do?'),
+        ]);
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('with the screen off it is about where the voice is, and the '
+          'answer is there on coming back', (tester) async {
+        await read(tester);
+        await press(tester, 'microphone', true);
+        addTearDown(() => press(tester, 'microphone', false));
+        turnScreen(tester, on: false);
+        while (!speech.said.last.startsWith('Paragraph 20 of')) {
+          speech.speakNext();
+          await tester.idle();
+        }
+        await press(tester, 'pause');
+        await unseen(tester);
+        await press(tester, 'ask');
+        await unseen(tester);
+        expect(dictation.isOn, isTrue);
+        expect(chimed(), isTrue);
+        await press(tester, 'play');
+        await unseen(tester);
+
+        final question = backend.requests.single.last.content;
+        // Nothing of the twentieth was heard yet.
+        expect(question, contains('The voice was at: "Paragraph 19 of'));
+        expect(question, contains('c1.19 *\n'));
+        expect(question, contains('c1.20\n'));
+        expect(speech.said.last, 'The narrator.');
+        turnScreen(tester, on: true);
+        await settle(tester);
+        expect(find.textContaining('The narrator.'), findsOneWidget);
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('with the screen off the voice says what went wrong', (
+        tester,
+      ) async {
+        backend = QueueBackend(
+          [mpa.ToolTurn(text: 'The narrator.')],
+          failures: {for (var i = 0; i < 9; i++) i: Exception('no network')},
+        );
+        await read(tester);
+        await press(tester, 'pause');
+        await settle(tester);
+        turnScreen(tester, on: false);
+        // Android didn't let the player hear.
+        await press(tester, 'ask');
+        await unseen(tester);
+        expect(dictation.isOn, isFalse);
+        expect(speech.said.last, 'To ask a question, open the app first.');
+        speech.speakNext();
+        await unseen(tester);
+
+        await press(tester, 'microphone', true);
+        addTearDown(() => press(tester, 'microphone', false));
+        dictation.says = '';
+        await press(tester, 'ask');
+        await unseen(tester);
+        await press(tester, 'play');
+        await unseen(tester);
+        expect(speech.said, contains('No words could be made out.'));
+        await press(tester, 'pause');
+        await unseen(tester);
+
+        dictation.says = 'Who is that?';
+        await press(tester, 'ask');
+        await unseen(tester);
+        await press(tester, 'play');
+        await unseen(tester);
+        expect(speech.said.last, 'Your question could not be answered.');
+        turnScreen(tester, on: true);
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 20));
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('two presses forget it', (tester) async {
+        await read(tester);
+        await press(tester, 'pause');
+        await settle(tester);
+        final said = speech.said.length;
+        await press(tester, 'ask');
+        await settle(tester);
+        await press(tester, 'previous');
+        await settle(tester);
+        expect(dictation.isOn, isFalse);
+        expect(find.byType(SelectionPanel), findsNothing);
+        expect(speech.said.length, said);
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    });
+
     testWidgets('without a model to ask it says so before recording', (
       tester,
     ) async {
@@ -1343,6 +1539,8 @@ void main() {
         'at': 0,
         'length': isPositive,
         'moving': true,
+        'asks': false,
+        'asking': false,
       });
       final length = shown()['length']! as int;
       expect(sent.where((call) => call.method == 'cover'), hasLength(1));
