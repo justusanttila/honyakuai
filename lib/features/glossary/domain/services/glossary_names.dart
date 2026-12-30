@@ -67,17 +67,40 @@ class GlossaryNames {
     return part == (_kanji.hasMatch(entry.term) ? parts.last : parts.first);
   }
 
+  /// Whether [part] alone can stand for [entry]. A katakana entry with ・
+  /// may be a thing (デモン・サイズ, "Demon Scythe"), whose last word is often
+  /// an ordinary one (サイズ is also "size"). Unless it is known to be a
+  /// person, only its first part counts.
+  static bool _namesSomeone(GlossaryEntry entry, String part) =>
+      entry.gender != null ||
+      _kanji.hasMatch(entry.term) ||
+      partsOf(entry.term).first == part;
+
   /// Names several people share that have no entry of their own, with the
   /// English all of them have in common: 一ノ瀬 is "Ichinose" when the glossary
   /// has "Souichirou Ichinose" and "Chizuru Ichinose".
   late final List<GlossaryEntry> sharedNames = [
     for (final MapEntry(key: part, value: owners) in _owners.entries)
       if (part.length > 1 && owners.length > 1 && !_ownTerms.contains(part))
-        if (_commonEnglish(owners) case final english when english.isNotEmpty)
+        if (_commonEnglish(part, owners) case final english
+            when english.isNotEmpty)
           GlossaryEntry(term: part, preferredEnglish: english),
   ];
 
-  static String _commonEnglish(List<GlossaryEntry> owners) {
+  /// The English of [part] in the name of [entry], when that has as many
+  /// words as the name has parts: オムイ is "Omui" in "Meriel Shim Omui". A
+  /// name with kanji turns round in English, a katakana one doesn't.
+  static String? _wordFor(GlossaryEntry entry, String part) {
+    final parts = partsOf(entry.term);
+    final words = _words(entry.preferredEnglish);
+    if (words.length != parts.length) return null;
+    final at = parts.indexOf(part);
+    return words[_kanji.hasMatch(entry.term) ? parts.length - 1 - at : at];
+  }
+
+  static String _commonEnglish(String part, List<GlossaryEntry> owners) {
+    final own = {for (final owner in owners) _wordFor(owner, part)};
+    if (own.length == 1 && own.single != null) return own.single!;
     final others = [
       for (final owner in owners.skip(1))
         _words(owner.preferredEnglish.toLowerCase()).toSet(),
@@ -97,25 +120,83 @@ class GlossaryNames {
       partsOf(entry.term).length > 1 ||
       _owners.containsKey(entry.term.trim());
 
+  /// [english] without what may differ and still be the same words: capitals,
+  /// brackets, curly apostrophes and hyphens.
+  static String _plain(String english) => english
+      .replaceAll(_brackets, '')
+      .replaceAll('\u2019', "'")
+      .replaceAll('-', ' ')
+      .trim()
+      .toLowerCase();
+
+  static final _letter = RegExp(r'\p{L}', unicode: true);
+
+  /// Whether [text] has [english] as words of their own, a plural counting
+  /// too: "gobs" is "gob", "goblin" is not. A translation into a language
+  /// other than English may bend its words, so there any place counts.
+  bool _says(String text, String english) {
+    if (!(target?.isEnglish ?? true)) return text.contains(english);
+    return _wordings(english).any((wording) {
+      for (final match in wording.allMatches(text)) {
+        final start = match.start;
+        if (start > 0 && _letter.hasMatch(text[start - 1])) continue;
+        if (_ending.matchAsPrefix(text, match.end) != null) return true;
+      }
+      return false;
+    });
+  }
+
+  static final _ending = RegExp(r"(?:e?s)?(?!\p{L})", unicode: true);
+
+  /// The ways an entry allows itself to be written: "bonus/modifier" is
+  /// either, "Jack of All Trades, Master of None" may stop at the comma, and
+  /// "Martial Arts" may be one of them.
+  static Iterable<String> _wordings(String english) sync* {
+    for (final wording in {
+      english,
+      ...english.split('/'),
+      english.split(',').first,
+    }.map((w) => w.trim()).where((w) => w.isNotEmpty)) {
+      yield wording;
+      if (wording.length > 3 && RegExp(r'[^s]s$').hasMatch(wording)) {
+        yield wording.substring(0, wording.length - 1);
+      }
+    }
+  }
+
+  /// What [isMissing] looks for, kept since it asks for every entry in every
+  /// paragraph. `<Fireball>` in the glossary is right as "Fireball" too: the
+  /// brackets follow the original, not the entry.
+  static ({String term, String english, List<String> parts}) _look(
+    GlossaryEntry entry,
+  ) {
+    final term = LanguageText.foldWidth(entry.term.trim());
+    return (
+      term: term,
+      english: _plain(entry.preferredEnglish),
+      parts: partsOf(term),
+    );
+  }
+
+  final _looks =
+      Map<
+        GlossaryEntry,
+        ({String term, String english, List<String> parts})
+      >.identity();
+
   /// Whether [source] mentions [entry] and [translation] doesn't use its
   /// English.
   bool isMissing(GlossaryEntry entry, String source, String translation) {
-    final term = entry.term.trim();
-    // "<Fireball>" in the glossary is right as "Fireball" too: the brackets
-    // follow the original, not the entry.
-    final english = entry.preferredEnglish
-        .replaceAll(_brackets, '')
-        .trim()
-        .toLowerCase();
+    final (:term, :english, :parts) = _looks[entry] ??= _look(entry);
     if (term.isEmpty || english.isEmpty) return false;
-    final parts = partsOf(term);
-    var text = source;
+    var text = LanguageText.foldWidth(source);
     if (parts.length < 2) {
       // Inside a full name, the entry for that person is what counts.
-      for (final owner in _owners[term] ?? const <GlossaryEntry>[]) {
+      for (final owner in _owners[entry.term.trim()] ?? <GlossaryEntry>[]) {
+        final name = LanguageText.foldWidth(owner.term.trim());
         text = text
-            .replaceAll(owner.term.trim(), '\n')
-            .replaceAll(partsOf(owner.term).join(), '\n');
+            .replaceAll(name, '\n')
+            .replaceAll(partsOf(name).join(), '\n');
       }
     }
     bool contains(String name) =>
@@ -127,11 +208,14 @@ class GlossaryNames {
         language.isJapanese && _alsoAWord.hasMatch(name)
         ? _personSuffixes.any((suffix) => contains('$name$suffix'))
         : contains(name);
-    final lower = translation.replaceAll(_brackets, '').toLowerCase();
+    // Most terms are in no given paragraph, so this waits until it is needed.
+    late final lower = _plain(translation);
     if (mentions(term) || (parts.length > 1 && contains(parts.join()))) {
-      return !lower.contains(english) &&
-          // A full name may be shortened after first mention.
-          !(english.contains(' ') &&
+      return !_says(lower, english) &&
+          // A full name may be shortened after first mention. Other terms
+          // may not: "magic" alone is no "magic stone".
+          !(_isPerson(entry) &&
+              english.contains(' ') &&
               english
                   .split(' ')
                   .any((w) => w.length > 1 && lower.contains(w))) &&
@@ -147,7 +231,8 @@ class GlossaryNames {
           _owners[part]?.length == 1 &&
           !_ownTerms.contains(part) &&
           _translatesPart(entry, part) &&
-          mentions(part),
+          _namesSomeone(entry, part) &&
+          mentions(LanguageText.foldWidth(part)),
     );
     return mentioned &&
         !english

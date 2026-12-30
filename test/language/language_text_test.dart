@@ -36,10 +36,9 @@ void main() {
   });
 
   test('leftover Korean is found as words', () {
-    expect(
-      LanguageText.leftoverSpans(koEn, 'He said 안녕 하세요 and left.'),
-      ['안녕 하세요'],
-    );
+    expect(LanguageText.leftoverSpans(koEn, 'He said 안녕 하세요 and left.'), [
+      '안녕 하세요',
+    ]);
     expect(LanguageText.leftoverSpans(koEn, 'All English.'), isEmpty);
     expect(LanguageText.leftoverSpans(esEn, 'hola amigo'), isEmpty);
   });
@@ -52,6 +51,22 @@ void main() {
       ),
       ['リン'],
     );
+  });
+
+  test('glossary terms worth telling the translator about', () {
+    bool hints(String text, String term) =>
+        LanguageText.hintsAtTerm(text, term);
+    // Short katakana inside an unrelated word.
+    expect(hints('パーティーを組む。', 'ティー'), isFalse);
+    expect(hints('ゴブリンが来た。', 'ゴブ'), isFalse);
+    expect(hints('ゴブが来た。', 'ゴブ'), isTrue);
+    // Compounds still count.
+    expect(hints('オークジェネラルだ。', 'オーク'), isTrue);
+    expect(hints('大討伐に出る。', '討伐'), isTrue);
+    // Full-width and plain letters are the same.
+    expect(hints('副委員長Ｂが来た。', '副委員長B'), isTrue);
+    expect(hints('副委員長Bが来た。', '副委員長Ｂ'), isTrue);
+    expect(hints('何か', ''), isFalse);
   });
 
   test('glossary terms as words of their own', () {

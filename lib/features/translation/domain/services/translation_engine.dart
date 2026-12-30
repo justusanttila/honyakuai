@@ -133,9 +133,7 @@ class TranslationEngine {
 
       final normalizedTerm = _normalizeForGlossaryMatch(entry.term);
 
-      // Exact substring match — fastest path
-      if (japaneseText.contains(entry.term) ||
-          normalizedJapaneseText.contains(normalizedTerm)) {
+      if (LanguageText.hintsAtTerm(normalizedJapaneseText, normalizedTerm)) {
         addIfBetter(entry);
         continue;
       }
@@ -146,7 +144,7 @@ class TranslationEngine {
       // surname/given-name mentions).
       if (entry.term.contains('・') || _dotVariantsRegex.hasMatch(entry.term)) {
         final stripped = normalizedTerm.replaceAll('・', '');
-        if (normalizedJapaneseText.contains(stripped)) {
+        if (LanguageText.hintsAtTerm(normalizedJapaneseText, stripped)) {
           addIfBetter(entry);
           continue;
         }
@@ -155,7 +153,7 @@ class TranslationEngine {
             .where((p) => p.isNotEmpty)
             .toList();
         for (final part in parts) {
-          if (normalizedJapaneseText.contains(part)) {
+          if (LanguageText.hintsAtTerm(normalizedJapaneseText, part)) {
             addIfBetter(entry);
             break;
           }
