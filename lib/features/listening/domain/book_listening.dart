@@ -32,8 +32,9 @@ enum ListeningPace {
 
   final String label;
 
-  /// For a device that makes [times] seconds of speech in a second.
-  static ListeningPace of(double times) => times > 1.5
+  /// For a device that makes [times] seconds of speech in a second. A tablet
+  /// that makes 1.5 reads without a stop.
+  static ListeningPace of(double times) => times >= 1.2
       ? good
       : times >= 1
       ? tight

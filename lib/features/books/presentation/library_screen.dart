@@ -28,6 +28,7 @@ import '../../translation/presentation/widgets/paused_queue_bar.dart';
 import '../../translation/presentation/widgets/syosetu_import_dialog.dart';
 import '../../translation/presentation/widgets/translation_queue_panel.dart';
 import '../../translation/presentation/widgets/web_novel_imports_list.dart';
+import '../../account/presentation/sync_indicator.dart';
 import '../../follow/domain/followed_novel.dart';
 import '../../follow/presentation/follow_button.dart';
 import '../domain/book_details_service.dart';
@@ -109,7 +110,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final staysOpen = _searchStaysOpen(size.width);
     final appBar = AppBar(
       title: query == null && !staysOpen
-          ? const Text('Library')
+          ? const SyncTitle('Library')
           : SizedBox(
               height: 40,
               child: TextField(
@@ -152,6 +153,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             tooltip: isMobilePlatform ? 'Search' : 'Search (Ctrl+F)',
             onPressed: _openSearch,
           ),
+        // The search field stands where the title would be.
+        if (query != null || staysOpen) const LibrarySyncIndicator(),
         const _SortButton(),
         const _QueueButton(),
         IconButton(

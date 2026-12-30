@@ -13,6 +13,7 @@ dependencies:
   material_ui: ^1.14.0
   cupertino_icons: ^2.0.0
   dio: ^5.11.1
+  http: ^1.6.0
   logger: ^2.8.0
   retry: ^3.1.2
   yaml: ^3.1.4
@@ -58,7 +59,7 @@ dependencies:
   multi_provider_ai:
     git:
       url: https://github.com/justusanttila/multi_provider_ai.git
-      ref: 3b3f64a790576570c7835a95c0081a2a7fa65695
+      ref: 532380231713c291de2c074301819428266bf62b
 
   # Chat surface for the editing assistant
   conversation_ui:
@@ -76,7 +77,7 @@ dependencies:
   encrypted_sync:
     git:
       url: https://github.com/justusanttila/encrypted_sync.git
-      ref: 090438ef5474f1e19c33fc278f1de359b62bcdf5
+      ref: 9f25aeadefcbf61a559f42db1376bcdda4783be7
 
   # The update check and in-app install, shared by Anttila.dev apps
   anttila_updater:

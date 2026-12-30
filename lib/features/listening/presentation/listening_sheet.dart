@@ -25,13 +25,13 @@ const _sample =
 
 /// Chooses who reads, the device or a service, with which voice and how fast,
 /// and gets it what it needs: the download or a key. While a book is read, the
-/// voice's bar is at the bottom here too, to hear each change with. Gives back
-/// true when the user asks to start listening.
+/// voice's bar is at the bottom here too, to hear each change with.
 class ListeningSheet extends ConsumerStatefulWidget {
   const ListeningSheet({
     super.key,
     required this.bookId,
     required this.listening,
+    required this.onReady,
     required this.onToggle,
     required this.onPrevious,
     required this.onNext,
@@ -39,6 +39,9 @@ class ListeningSheet extends ConsumerStatefulWidget {
 
   final String bookId;
   final BookListening listening;
+
+  /// The voice that was chosen has all it needs, with none on yet.
+  final VoidCallback onReady;
 
   /// The buttons of the bar, which also turn the reader's page.
   final VoidCallback onToggle;
@@ -66,7 +69,12 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     final service = ref.read(listeningSettingsProvider).service;
     // An earlier time may have ended before a voice was chosen.
     if (service != null) {
-      unawaited(ref.read(listeningSettingsProvider.notifier).use(service));
+      unawaited(
+        ref
+            .read(listeningSettingsProvider.notifier)
+            .use(service)
+            .then((_) => _goOver(service)),
+      );
     }
   }
 
@@ -87,8 +95,16 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     _key.clear();
     unawaited(_listening.endSample());
     await ref.read(listeningSettingsProvider.notifier).use(service);
-    if (!mounted || !_listening.isOn) return;
-    // The book is read on in the old voice until the new one is ready.
+    await _goOver(service, wasChosen: true);
+  }
+
+  /// Goes over to the voice of [service] once that has all it needs. Until
+  /// then the book is read on in the old one, if it was on.
+  Future<void> _goOver(
+    OnlineSpeechService? service, {
+    bool wasChosen = false,
+  }) async {
+    if (!mounted) return;
     final settings = ref.read(listeningSettingsProvider);
     if (settings.service != service) return;
     final bool ready;
@@ -99,9 +115,14 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
           .read(settingsServiceProvider)
           .getApiKeyFor(service.id);
       ready = settings.onlineVoice != null && (key ?? '').isNotEmpty;
-      if (!mounted || !_listening.isOn) return;
+      if (!mounted) return;
     }
-    if (ready) _listening.again();
+    if (!ready) return;
+    if (!_listening.isOn) {
+      widget.onReady();
+    } else if (wasChosen) {
+      _listening.again();
+    }
   }
 
   Future<void> _saveKey(OnlineSpeechService service) async {
@@ -111,7 +132,8 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     if (!mounted) return;
     _key.clear();
     setState(() => _changesKey = false);
-    if (ref.read(listeningSettingsProvider).onlineVoice != null) _hearChange();
+    if (_listening.isTrying) return _hearChange();
+    await _goOver(service, wasChosen: true);
   }
 
   Future<void> _addVoice() async {
@@ -152,6 +174,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     ValueChanged<SpeechVoice> onChosen,
   ) {
     final sorted = byName(voices);
+    final favorites = ref.watch(favoriteVoicesProvider);
     return VoiceMenu<SpeechVoice>(
       key: const Key('listening-voice'),
       label: 'Voice',
@@ -167,7 +190,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
       ],
       filter: ref.watch(voiceFilterProvider),
       favorites: (
-        has: (voice) => settings.favorites.contains(voice.id),
+        has: (voice) => favorites.contains(voice.id),
         onChanged: (voice, favorite) => ref
             .read(listeningSettingsProvider.notifier)
             .favor(voice.id, favorite: favorite),
@@ -177,11 +200,6 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
   }
 
   Future<void> _try() => _listening.tryVoice(_sample);
-
-  void _startBook() {
-    unawaited(_listening.endSample());
-    Navigator.pop(context, true);
-  }
 
   /// The bar's buttons are about the book, so a sample ends first.
   VoidCallback _withBook(VoidCallback action) => () {
@@ -526,29 +544,17 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
   /// Whether a book is being read, or waits.
   bool get _hasBook => _listening.isOn && _listening.chapter != null;
 
-  /// The buttons to start or try the voice, and what went wrong with it.
+  /// The button to try the voice, and what went wrong with it.
   List<Widget> _start(ThemeData theme) {
     final trying = _listening.isTrying;
-    final book = _hasBook;
     return [
-      Row(
-        children: [
-          if (!book) ...[
-            FilledButton.icon(
-              icon: const Icon(Icons.headphones),
-              label: const Text('Start listening'),
-              onPressed: _startBook,
-            ),
-            const SizedBox(width: 12),
-          ],
-          Flexible(
-            child: OutlinedButton.icon(
-              icon: Icon(trying ? Icons.stop : Icons.volume_up),
-              label: Text(trying ? 'Stop' : 'Try the voice'),
-              onPressed: trying ? _listening.endSample : _try,
-            ),
-          ),
-        ],
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          icon: Icon(trying ? Icons.stop : Icons.volume_up),
+          label: Text(trying ? 'Stop' : 'Try the voice'),
+          onPressed: trying ? _listening.endSample : _try,
+        ),
       ),
       if (_listening.failed)
         if (_listening.message case final message?)

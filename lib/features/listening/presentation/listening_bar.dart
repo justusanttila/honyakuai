@@ -31,7 +31,8 @@ class ListeningBar extends StatelessWidget {
   /// under it.
   static const height = 84.0;
 
-  static const _maxWidth = 420.0;
+  /// Just the room its buttons need, so that it covers little of the page.
+  static const _maxWidth = 300.0;
 
   @override
   Widget build(BuildContext context) {

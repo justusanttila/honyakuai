@@ -31,7 +31,7 @@ order: 17
 
 <h3>Encrypted on Your Device</h3>
 <p>Everything is encrypted on your device before it is uploaded, book titles included, and the keys never leave your devices. The server only stores data it can't read, so nobody but you can read your library, the developer included.</p>
-<p>The account card shows when your library last synced. Offline, changes wait and sync when the connection is back. Signing out keeps your books on the device: it first stops a translation run or web novel import, keeping what is already translated or downloaded, and syncs once more before signing out.</p>
+<p>The library syncs when you open the app or come back to it, and every two minutes while it is open. When that takes more than a moment, <strong>Syncing…</strong> stands beside the Library title, and <strong>Offline</strong> when the cloud can't be reached; where there is no room, only the icon shows. The account card shows when your library last synced. Offline, changes wait and sync when the connection is back. Signing out keeps your books on the device: it first stops a translation run or web novel import, keeping what is already translated or downloaded, and syncs once more before signing out.</p>
 
 <h3>Several Accounts on One Device</h3>
 <p>Each account that signs in on a device keeps its own books, series, glossaries and library chats there, and the books you add signed out are kept apart from them. Signing in shows only that account's library; signing out shows the books added signed out, and the account's come back when it signs in again. Your settings and API keys are the same for everyone on the device.</p>

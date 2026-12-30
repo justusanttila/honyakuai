@@ -37,6 +37,53 @@ void main() {
     expect(flagged('影歩きを使った。', 'He used Dark Walk.', glossary), ['影歩き']);
   });
 
+  group('a term', () {
+    test('has to be there whole, as words of its own', () {
+      final gob = [_entry('ゴブ', 'gob')];
+      expect(flagged('ゴブが来た。', 'A goblin came.', gob), ['ゴブ']);
+      expect(flagged('ゴブが来た。', 'The gobs came.', gob), isEmpty);
+      final stone = [_entry('魔石', 'magic stone')];
+      expect(flagged('魔石を拾った。', 'He picked up the magic.', stone), ['魔石']);
+      expect(flagged('魔石を拾った。', 'He got Magic Stones.', stone), isEmpty);
+    });
+
+    test('may be written the ways its entry allows', () {
+      final glossary = [
+        _entry('補正', 'bonus/modifier'),
+        _entry('器用貧乏', 'Jack of All Trades, Master of None'),
+        _entry('武技', 'Martial Arts'),
+      ];
+      expect(flagged('補正がある。', 'There is a modifier.', glossary), isEmpty);
+      expect(
+        flagged('器用貧乏だ。', 'He is a jack-of-all-trades.', glossary),
+        isEmpty,
+      );
+      expect(flagged('武技だ。', 'It is a martial art.', glossary), isEmpty);
+      expect(flagged('補正がある。', 'There is a change.', glossary), ['補正']);
+    });
+
+    test('is the same in full-width letters', () {
+      final glossary = [_entry('副委員長Ｂ', 'Vice Rep B')];
+      expect(flagged('副委員長Bが来た。', 'Someone came.', glossary), ['副委員長Ｂ']);
+      expect(flagged('副委員長Bが来た。', 'Vice Rep B came.', glossary), isEmpty);
+    });
+
+    test("isn't meant by the last word of a thing's name", () {
+      final glossary = [_entry('デモン・サイズ', 'Demon Scythe')];
+      expect(flagged('服のサイズが違う。', 'The size is wrong.', glossary), isEmpty);
+      expect(flagged('デモン・サイズだ。', 'It is the size.', glossary), ['デモン・サイズ']);
+    });
+
+    test('shared by two katakana names is the word in its place', () {
+      final glossary = [
+        _entry('メリエール・シム・オムイ', 'Meriel Shim Omui'),
+        _entry('メロトーサム・シム・オムイ', 'Melotosam Shim Omui'),
+      ];
+      expect(flagged('オムイの街だ。', 'It is the town of Omui.', glossary), isEmpty);
+      expect(flagged('オムイの街だ。', 'It is the town.', glossary), ['オムイ']);
+    });
+  });
+
   group('a family name alone', () {
     test('is no mention of each relative', () {
       expect(

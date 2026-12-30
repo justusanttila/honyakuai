@@ -377,6 +377,14 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
             .get();
         if (common.isEmpty) await m.createTable(db.commonReadings);
       }
+
+      if (from < 36 && to >= 36) {
+        // The voices that come first in the lists.
+        final favorites = await db
+            .customSelect('PRAGMA table_info(favorite_voices)')
+            .get();
+        if (favorites.isEmpty) await m.createTable(db.favoriteVoices);
+      }
     },
   );
 }

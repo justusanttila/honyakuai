@@ -31,6 +31,9 @@ void main() {
   });
 
   tearDown(() async {
+    // Deciding on a card saves the chat without waiting for it, and the
+    // folder can't be deleted while that is being written.
+    await container?.read(novelSearchProvider).stopAndSave();
     container?.dispose();
     container = null;
     storage?.dispose();

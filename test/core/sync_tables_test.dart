@@ -826,6 +826,56 @@ void main() {
     expect((await db.wordReadingsDao.ofSeries(1)).single.word, 'Omui');
   });
 
+  test('favorite voices reach the other device, and go there too', () async {
+    final a = await device('a');
+    final b = await device('b');
+    await a.db.favoriteVoicesDao.add('tilly');
+    await a.db.favoriteVoicesDao.add('hugh');
+    await b.db.favoriteVoicesDao.add('tilly');
+    await b.db.favoriteVoicesDao.add('freya');
+    for (final d in [a, b, a]) {
+      await d.sync.sync([libraryScope]);
+    }
+    for (final d in [a, b]) {
+      expect(await d.db.favoriteVoicesDao.watchAll().first, {
+        'tilly',
+        'hugh',
+        'freya',
+      });
+    }
+
+    await b.db.favoriteVoicesDao.remove('tilly');
+    await b.sync.sync([libraryScope]);
+    await a.sync.sync([libraryScope]);
+    expect(await a.db.favoriteVoicesDao.watchAll().first, {'hugh', 'freya'});
+    // And back again.
+    await a.db.favoriteVoicesDao.add('tilly');
+    await a.sync.sync([libraryScope]);
+    await b.sync.sync([libraryScope]);
+    expect(await b.db.favoriteVoicesDao.watchAll().first, contains('tilly'));
+  });
+
+  test('a database from version 35 can keep favorite voices', () async {
+    final file = File('${tmp.path}/v35.sqlite');
+    final first = AppDatabase.connect(DatabaseConnection(NativeDatabase(file)));
+    await first.wordReadingsDao.correctCommon('Lyra', 'lie-ra');
+    await first.close();
+    final db = AppDatabase.connect(
+      DatabaseConnection(
+        NativeDatabase(
+          file,
+          setup: (raw) => raw.execute(
+            'DROP TABLE favorite_voices; PRAGMA user_version = 35;',
+          ),
+        ),
+      ),
+    );
+    addTearDown(db.close);
+    await db.favoriteVoicesDao.add('tilly');
+    expect(await db.favoriteVoicesDao.watchAll().first, {'tilly'});
+    expect((await db.wordReadingsDao.common()).single.word, 'Lyra');
+  });
+
   test('shelves, what is on them and read as is reach the other device; '
       'a shelf made on both by the same name is one shelf', () async {
     final a = await device('a');
