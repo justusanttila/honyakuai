@@ -21,6 +21,7 @@ import '../../../ai/presentation/keep_end_scroll_controller.dart';
 import '../../../dictation/dictation_beta.dart';
 import '../../../dictation/dictation_providers.dart';
 import '../../../dictation/presentation/dictate_button.dart';
+import '../../../listening/domain/book_listening.dart';
 import '../../../listening/domain/spoken_answer.dart';
 import '../../../listening/presentation/read_answer_button.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
@@ -381,7 +382,7 @@ class AskPanelState extends State<AskPanel> {
     if (answer == null) return _tellFailure();
     _readsAnswer = false;
     final voice = AnswerVoice.find(context);
-    if (voice == null || !voice.isOn || voice.isGoing || _speaks) return;
+    if (voice == null || !_canRead(voice)) return;
     final text = _spoken(answer.text);
     if (text.isNotEmpty) unawaited(voice.readAside(answer.id, text));
   }
@@ -412,6 +413,9 @@ class AskPanelState extends State<AskPanel> {
     return null;
   }
 
+  bool _canRead(BookListening voice) =>
+      voice.isOn && (!voice.isGoing || voice.givesWay) && !_speaks;
+
   /// With the app out of view nobody sees that something went wrong, so the
   /// voice says it. Trying again still has the answer read.
   void _tellFailure() {
@@ -423,7 +427,7 @@ class AskPanelState extends State<AskPanel> {
     if (!failed || !unseen || _toldFailure) return;
     _toldFailure = true;
     final voice = AnswerVoice.find(context);
-    if (voice == null || !voice.isOn || voice.isGoing || _speaks) return;
+    if (voice == null || !_canRead(voice)) return;
     unawaited(voice.readAside(this, 'Your question could not be answered.'));
   }
 
@@ -521,6 +525,18 @@ class AskPanelState extends State<AskPanel> {
     if (start == null) return null;
     return _chat ??= start(widget.explainer!.opening(_turns))
       ..addListener(_chatChanged);
+  }
+
+  /// What is written in the field.
+  String get question => _question.text;
+
+  /// Sends what is written in the field, as its button does. False when there
+  /// is nothing to send, or the model is still at work.
+  bool sendQuestion() {
+    final text = question.trim();
+    if (_busy || _editing || text.isEmpty) return false;
+    _send(text);
+    return true;
   }
 
   void _send(String text) {

@@ -230,10 +230,62 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
         PhonePlayer.chime();
       }
     }
+    if (_asksAloud &&
+        _saysMoment &&
+        _dictation!.status == DictationStatus.writing) {
+      _saysMoment = false;
+      // A Bluetooth headset takes a moment to play as before.
+      _momentSoon?.cancel();
+      _momentSoon = Timer(const Duration(milliseconds: 600), _sayMoment);
+    }
+    if (_dictation!.isIdle) _sendSpoken();
     if (!_dictation!.isIdle && (_listening?.isGoing ?? false)) {
       _listening!.pause();
     }
+    _showPlayer();
     setState(() {});
+  }
+
+  /// The question was ended with the headphones: the voice says that it was
+  /// heard, as the answer takes a while.
+  bool _saysMoment = false;
+  Timer? _momentSoon;
+
+  void _sayMoment() {
+    final voice = _listening;
+    if (!mounted || voice == null || !voice.isOn || voice.isGoing) return;
+    if (!_awaitsAnswer) return;
+    unawaited(voice.readAside(#moment, 'Just a moment.', givesWay: true));
+  }
+
+  /// What was in the panel's field when a press of the headphones ended what
+  /// is spoken into it.
+  ({SelectionPanelState panel, String before})? _sendsFrom;
+
+  /// A press of the headphones while something is spoken into a field ends it.
+  /// A question in the panel is also sent, without looking it over.
+  void _endField() {
+    if (_dictation!.status != DictationStatus.recording) return;
+    final panel = _state._panelKey.currentState;
+    final before = panel?.question;
+    _sendsFrom = panel == null || before == null
+        ? null
+        : (panel: panel, before: before);
+    _dictation!.finish();
+  }
+
+  void _sendSpoken() {
+    final from = _sendsFrom;
+    _sendsFrom = null;
+    if (from == null) return;
+    // The words come into the field right after this.
+    Timer.run(() {
+      final (:panel, :before) = from;
+      if (!mounted || !panel.mounted || panel.question == before) return;
+      if (!panel.sendQuestion()) return;
+      _awaitAnswer();
+      _sayMoment();
+    });
   }
 
   /// The question was started with the headphones, by someone who may not be
@@ -268,6 +320,7 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
     if (_answerTimer == null) return;
     _answerTimer!.cancel();
     _answerTimer = null;
+    _momentSoon?.cancel();
     _unseenFrames?.cancel();
     _unseenFrames = null;
     _showPlayer();
@@ -293,7 +346,7 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
   void _tellAsker(String message) {
     final voice = _listening;
     if (!mounted || !_askedByButton || voice == null) return;
-    if (!voice.isOn || voice.isGoing) return;
+    if (!voice.isOn || (voice.isGoing && !voice.givesWay)) return;
     unawaited(voice.readAside(this, message));
   }
 
@@ -328,7 +381,9 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
   /// The question is over. What comes before the microphone is on is a press
   /// too many, not an end.
   void _endQuestion() {
-    if (_dictation!.status == DictationStatus.recording) _dictation!.finish();
+    if (_dictation!.status != DictationStatus.recording) return;
+    _saysMoment = true;
+    _dictation!.finish();
   }
 
   /// The microphone on the voice's bar: the first tap records a question
@@ -338,6 +393,7 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
     final dictation = _dictation!;
     if (_asksAloud) return dictation.finish();
     _askedByButton = byButton;
+    _saysMoment = false;
     final snacks = Snacks.of(_state._pageAreaKey.currentContext ?? context);
     void refuse(void Function(String) show, String message) {
       show(message);
@@ -607,12 +663,14 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
     _voiceWas = voice.status;
     final wasAside = _voiceWasAside;
     _voiceWasAside = voice.aside != null;
-    if (voice.isGoing || !voice.isOn) {
+    // Saying that the answer takes a moment isn't the answer.
+    final goes = voice.isGoing && !voice.givesWay;
+    if (goes || !voice.isOn) {
       _answerIsHere();
       if (voice.aside == null) _asksFurther = false;
     }
     // Going on with the book, or turning the voice off, drops the question.
-    if (_asksAloud && (voice.isGoing || !voice.isOn)) _dictation!.cancel();
+    if (_asksAloud && (goes || !voice.isOn)) _dictation!.cancel();
     if (_hidesBars && voice.status == ListeningStatus.playing) {
       _hidesBars = false;
       _state._setChrome(false);
@@ -646,7 +704,8 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
   /// The panel with the answers goes, and the voice goes on with the book.
   void _endAnswer() {
     // It tells the page, which may be in the middle of changing.
-    if (_listening case final voice? when voice.aside != null) {
+    if (_listening case final voice?
+        when voice.aside != null && !voice.givesWay) {
       unawaited(Future.microtask(voice.endAside));
     }
   }
@@ -667,12 +726,13 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
     _player.show((
       title: title.isEmpty ? book.title : title,
       book: book.title,
-      playing: voice.isGoing,
+      // The buttons are those of a pause while an answer is awaited.
+      playing: voice.isGoing && !voice.givesWay,
       nextChapter: voice.hasNextChapter,
       progress: voice.progress,
-      moving: voice.status == ListeningStatus.playing,
+      moving: voice.status == ListeningStatus.playing && !voice.givesWay,
       asks: _canAskByButton,
-      asking: _awaitsAnswer,
+      asking: _awaitsAnswer || !(_dictation?.isIdle ?? true),
     ));
     if (!_hasCover) {
       _hasCover = true;
@@ -701,13 +761,13 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
       _player.hide();
       return;
     }
-    if (_asksAloud) {
+    if (!(_dictation?.isIdle ?? true)) {
       switch (button) {
         case PhonePlayerButton.play:
         case PhonePlayerButton.pause:
         case PhonePlayerButton.ask:
         case PhonePlayerButton.asked:
-          return _endQuestion();
+          return _asksAloud ? _endQuestion() : _endField();
         case PhonePlayerButton.previous:
         case PhonePlayerButton.next:
           return _dictation!.cancel();
@@ -718,7 +778,7 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
     }
     switch (button) {
       case PhonePlayerButton.ask:
-        if (!voice.isGoing) _askByButton();
+        if (!voice.isGoing || voice.givesWay) _askByButton();
       case PhonePlayerButton.asked:
         break;
       case PhonePlayerButton.play:
@@ -1038,6 +1098,7 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
     _followsSoon?.cancel();
     _answerTimer?.cancel();
     _answerTimer = null;
+    _momentSoon?.cancel();
     _unseenFrames?.cancel();
     if (_dictation case final dictation?) {
       dictation.removeListener(_dictationChanged);

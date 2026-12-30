@@ -896,7 +896,10 @@ the book drops the question.
 On Android a question can also be asked with headphones alone, while the voice
 is paused: three presses, or the skip back that headphones make of them
 (`ListeningService.headphones`, `_askByButton`). A chime says that the
-microphone is on, one press ends it, two forget it. A Bluetooth headset may
+microphone is on, one press ends it, two forget it. The voice then says "Just
+a moment." (`_sayMoment`), which gives way to the answer (`givesWay`). One press
+also ends what is spoken into a field, and sends it from the panel's
+(`_endField`). A Bluetooth headset may
 take the recording for a call and hang up when pressed, which counts as that
 one press (`asked`). Until the book is read on or moved, the next question goes
 on in the same conversation. This works with the screen off too. Android allows

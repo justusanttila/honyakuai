@@ -1284,6 +1284,80 @@ void main() {
         await leave(tester);
       }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+      testWidgets('the press that ends it is answered at once', (tester) async {
+        await read(tester);
+        await press(tester, 'pause');
+        await settle(tester);
+        await press(tester, 'ask');
+        await settle(tester);
+        final hold = backend.hold = Completer<void>();
+        await press(tester, 'play');
+        await settle(tester);
+        await settle(tester);
+        expect(speech.said.last, 'Just a moment.');
+        // Pressed once more it doesn't go on with the book.
+        expect(shown('playing'), isFalse);
+        expect(shown('asking'), isTrue);
+        await press(tester, 'play');
+        await settle(tester);
+        expect(speech.said.last, 'Just a moment.');
+        expect(find.byTooltip('Read the answer aloud'), findsOneWidget);
+
+        // The answer doesn't wait for it to end.
+        hold.complete();
+        await settle(tester);
+        await settle(tester);
+        expect(speech.said.last, 'The narrator.');
+        expect(shown('playing'), isTrue);
+        expect(shown('asking'), isFalse);
+        speech.speakNext();
+        await settle(tester);
+        expect(shown('playing'), isFalse);
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('a press sends what is spoken into the panel’s field too', (
+        tester,
+      ) async {
+        backend = QueueBackend([
+          mpa.ToolTurn(text: 'The narrator.'),
+          mpa.ToolTurn(text: 'He is a hunter.'),
+        ]);
+        await read(tester);
+        await tester.tap(ask);
+        await settle(tester);
+        await tester.tap(ask);
+        await settle(tester);
+        await settle(tester);
+        // On the screen one sees that it was heard.
+        expect(speech.said, isNot(contains('Just a moment.')));
+        speech.speakNext();
+        await settle(tester);
+
+        dictation.says = 'What does he do?';
+        await tester.tap(find.byTooltip('Speak'));
+        await settle(tester);
+        expect(shown('asking'), isTrue);
+        await press(tester, 'play');
+        await settle(tester);
+        await settle(tester);
+        expect(backend.requests.last.last.content, 'What does he do?');
+        expect(speech.said, contains('Just a moment.'));
+        expect(speech.said.last, 'He is a hunter.');
+
+        // With nothing heard nothing is sent.
+        speech.speakNext();
+        await settle(tester);
+        dictation.says = '';
+        await tester.tap(find.byTooltip('Speak'));
+        await settle(tester);
+        await press(tester, 'play');
+        await settle(tester);
+        expect(backend.requests, hasLength(2));
+        await tester.pump(const Duration(seconds: 10));
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
       testWidgets('two presses forget it', (tester) async {
         await read(tester);
         await press(tester, 'pause');

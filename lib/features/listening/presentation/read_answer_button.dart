@@ -39,7 +39,7 @@ class ReadAnswerButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final voice = AnswerVoice.of(context);
     if (voice == null || !voice.isOn) return const SizedBox.shrink();
-    final reads = voice.aside != null;
+    final reads = voice.aside != null && !voice.givesWay;
     final loads = reads && voice.status == ListeningStatus.preparing;
     final answer = this.answer;
     return IconButton(

@@ -413,7 +413,14 @@ class BookListening extends ChangeNotifier {
   /// read. The book waits meanwhile. Afterwards it goes on where it was if it
   /// was being read, and stays paused if it wasn't. [id] tells the text from
   /// others ([aside]).
-  Future<void> readAside(Object id, String text) async {
+  ///
+  /// With [givesWay] it only fills the time until something else is read in
+  /// between, which may break it off.
+  Future<void> readAside(
+    Object id,
+    String text, {
+    bool givesWay = false,
+  }) async {
     if (!_tries) {
       // Without a place in the book there would be no way back to it.
       if (_current == null) return;
@@ -422,6 +429,7 @@ class BookListening extends ChangeNotifier {
     }
     _tries = true;
     _aside = id;
+    _asideGivesWay = givesWay;
     _current = null;
     _startsIn = null;
     await _play((run) => _read(run, text, aside: true), sample: true);
@@ -430,6 +438,10 @@ class BookListening extends ChangeNotifier {
   /// What is read in between by [readAside], or null.
   Object? get aside => _aside;
   Object? _aside;
+
+  /// Whether what is read in between only fills the time until more comes.
+  bool get givesWay => _aside != null && _asideGivesWay;
+  bool _asideGivesWay = false;
 
   /// Whether the book goes on by itself once the text in between is over.
   bool _goesOnAfter = false;
