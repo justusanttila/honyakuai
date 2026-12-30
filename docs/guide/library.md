@@ -22,7 +22,7 @@ order: 3
 <p><strong>Translate titles</strong> in the Library's menu translates the titles of every book that still has only its original one. <strong>Translate the titles of new books</strong> on the Import screen does it for each book as you add it.</p>
 
 <h3>The Book Page</h3>
-<p>Tap a book to open its page. It shows the cover, the synopsis and tags, whether the novel already has an English version, and a bar for how many of the translated chapters you have read. The library shows the same under each book. How far the book is translated is on its <a href="#translating" data-doc-go="translating">Translate tab</a>. Read follows the place you left the book at, so jumping to a later chapter counts the ones before it, and going back takes them off again. From here you can:</p>
+<p>Tap a book to open its page. It shows the cover, the synopsis and tags, whether the novel already has an English version, and a bar for how far you have read through the whole novel, counting every chapter, translated or not. The library shows the same under each book. How far the book is translated is on its <a href="#translating" data-doc-go="translating">Translate tab</a>. Read follows the place you left the book at, so jumping to a later chapter counts the ones before it, and going back takes them off again. From here you can:</p>
 <ul>
   <li><strong>Start reading</strong> or <strong>Continue reading</strong> where you left off.</li>
   <li><strong>Translate</strong> to open the book's Translate, Review and Assistant tabs.</li>
