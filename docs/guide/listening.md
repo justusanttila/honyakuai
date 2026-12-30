@@ -37,4 +37,4 @@ order: 15
 <p>While the voice is on, select the word in the reader and choose <strong>Pronunciation</strong>. Write it as it sounds, in plain letters, such as <em>shee-roh-gah-nay</em>, and tap the speaker to hear it. <strong>Suggest spellings</strong> asks your translation model for ideas. Save it for this series or for all books. The words you saved are under <strong>Pronunciations</strong> in the Listen settings.</p>
 
 <h3>Hearing the AI's Answers</h3>
-<p>While the voice is on, an answer in the reader's <strong>Ask</strong> panel has a <strong>Read aloud</strong> button. The same voice reads it a little lower, and if the book was being read, it goes on afterwards.</p>
+<p>While the voice is on, the reader's <strong>Ask</strong> panel has a speaker button at the top, beside the pencil, that reads the newest answer aloud. The same voice reads it a little lower, and if the book was being read, it goes on afterwards.</p>
