@@ -11,6 +11,10 @@ class AnswerVoice extends InheritedNotifier<BookListening> {
 
   static BookListening? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AnswerVoice>()?.notifier;
+
+  /// The voice as it is now, for what happens outside of a build.
+  static BookListening? find(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AnswerVoice>()?.notifier;
 }
 
 /// Under an answer of the AI while the book is listened to: has the voice

@@ -895,30 +895,82 @@ void main() {
       await tester.tapAt(const Offset(200, 30));
       await settle(tester);
       expect(find.byType(SelectionPanel), findsNothing);
-      expect(speech.log.last, 'pause');
+      expect(speech.said.last, 'The narrator.');
       await tester.tap(play);
       await settle(tester);
-      expect(speech.log.last, 'resume');
+      expect(speech.said.last, startsWith('Paragraph 1 of'));
       await leave(tester);
     });
 
-    testWidgets('its answer is read aloud, until the reader speaks again', (
-      tester,
-    ) async {
+    testWidgets('its answer is read aloud by itself, until the reader speaks '
+        'again, and so is the next one', (tester) async {
+      backend = QueueBackend([
+        mpa.ToolTurn(text: 'The narrator.'),
+        mpa.ToolTurn(text: 'He is a hunter.'),
+        mpa.ToolTurn(text: 'In the north.'),
+      ]);
       await read(tester);
       await tester.tap(ask);
       await settle(tester);
       await tester.tap(ask);
       await settle(tester);
       await settle(tester);
-      await tester.tap(find.text('Read aloud'));
-      await settle(tester);
       expect(speech.said.last, 'The narrator.');
+      expect(find.text('Stop'), findsOneWidget);
 
+      dictation.says = 'What does he do?';
       await tester.tap(find.byTooltip('Speak'));
       await settle(tester);
       expect(dictation.isOn, isTrue);
       expect(speech.log.last, 'pause');
+      await tester.tap(find.byTooltip('Done speaking'));
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.send));
+      await settle(tester);
+      await settle(tester);
+      expect(speech.said.last, 'He is a hunter.');
+
+      // The book waits for play, as before the question.
+      speech.speakNext();
+      await settle(tester);
+      expect(speech.said.last, 'He is a hunter.');
+
+      // A question that is typed has the button only.
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AskPanel),
+          matching: find.byType(TextField),
+        ),
+        'Where?',
+      );
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.send));
+      await settle(tester);
+      await settle(tester);
+      expect(find.textContaining('In the north.'), findsOneWidget);
+      expect(speech.said.last, 'He is a hunter.');
+      await leave(tester);
+    });
+
+    testWidgets('an answer that comes while the reader speaks again isn’t '
+        'read', (tester) async {
+      await read(tester);
+      await tester.tap(ask);
+      await settle(tester);
+      final said = speech.said.length;
+      backend.hold = Completer();
+      await tester.tap(ask);
+      await settle(tester);
+      await settle(tester);
+      expect(find.byType(AskPanel), findsOneWidget);
+      unawaited(dictation.dictation.record(Object()));
+      await settle(tester);
+      expect(dictation.isOn, isTrue);
+      backend.hold!.complete();
+      await settle(tester);
+      expect(find.textContaining('The narrator.'), findsOneWidget);
+      expect(speech.said.length, said);
+      dictation.dictation.cancel();
       await leave(tester);
     });
 

@@ -40,6 +40,20 @@ Future<String?> dictate(
   return null;
 }
 
+/// The text of a field where it matters whether it was spoken: what is asked
+/// aloud is answered aloud while the book is listened to.
+class SpokenTextController extends TextEditingController {
+  /// Whether any of the text was spoken. Emptied, the field starts afresh.
+  bool get hasSpoken => _hasSpoken;
+  bool _hasSpoken = false;
+
+  @override
+  set value(TextEditingValue newValue) {
+    if (newValue.text.isEmpty) _hasSpoken = false;
+    super.value = newValue;
+  }
+}
+
 /// Puts [text] where the cursor is in [controller], or in place of the
 /// selected words, with a space to the words around it.
 void insertSpoken(TextEditingController controller, String text) {
@@ -58,6 +72,7 @@ void insertSpoken(TextEditingController controller, String text) {
     text: '$before$spoken$after',
     selection: TextSelection.collapsed(offset: before.length + spoken.length),
   );
+  if (controller is SpokenTextController) controller._hasSpoken = true;
 }
 
 /// Gives a text field the button that writes in it what is said, or null
