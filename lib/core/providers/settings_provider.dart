@@ -106,6 +106,26 @@ final backendsWithKeysProvider = FutureProvider<Set<mpa.ApiBackend>>((ref) {
   return ref.watch(settingsServiceProvider).backendsWithKeys();
 });
 
+/// The user's key for the service with this id, empty without one. It is the
+/// same key that translates with that provider.
+final serviceKeyProvider = FutureProvider.autoDispose.family<String, String>((
+  ref,
+  id,
+) async {
+  // Told when a key is saved, here or with the provider that translates.
+  ref.watch(backendsWithKeysProvider);
+  return await ref.watch(settingsServiceProvider).getApiKeyFor(id) ?? '';
+});
+
+/// Stores [key] for the service with this [id], for translating too.
+Future<void> saveServiceKey(WidgetRef ref, String id, String key) async {
+  final translates = ref.read(aiProviderProvider) == id;
+  final current = ref.read(apiKeyProvider.notifier);
+  await ref.read(settingsServiceProvider).setApiKeyFor(id, key);
+  if (translates) current.state = key;
+  if (ref.context.mounted) ref.invalidate(backendsWithKeysProvider);
+}
+
 /// Provider to initialize AI provider from settings
 final aiProviderInitializerProvider = FutureProvider<void>((ref) async {
   try {

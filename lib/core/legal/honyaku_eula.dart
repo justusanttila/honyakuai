@@ -1,6 +1,6 @@
 /// Which version of [honyakuEula] the user agreed to is kept on the device;
 /// raising this asks everyone to agree again.
-const honyakuEulaVersion = 2;
+const honyakuEulaVersion = 3;
 
 /// End-User License Agreement text, shown on first launch and under
 /// Settings › About.
@@ -25,6 +25,8 @@ Honyaku AI shows no ads and has no analytics. Your books, translations, glossari
 AI providers: when you translate or use the assistant, the text being translated and the context it needs are sent directly from your device to the AI provider you chose (such as OpenAI, Anthropic, Google, etc.). Honyaku AI does not act as an intermediary and has no access to those communications. Please review your AI provider's privacy policy for how they handle data.
 
 Reading aloud: with a voice on your device, the text is read on the device and isn't sent anywhere; the voices are downloaded once, from Hugging Face. If you choose a voice from a service instead (OpenRouter or Venice), the text being read is sent directly from your device to that service, also when another provider translates your books, and the service charges you for it. Its own privacy policy applies.
+
+Speaking (where the app offers it): with the speech model on your device, what you say is turned into text there and isn't sent anywhere; the model is downloaded once, from Hugging Face. If you choose a service instead (OpenRouter or Venice), the recording is sent directly from your device to that service, also when another provider translates your books, and the service charges you for it. Its own privacy policy applies.
 
 Account and sync (optional): Honyaku AI works without an account. If you sign in to an anttila.dev account, the account service stores your email address, the devices signed in to the account (their platform, a device name, and the app version), and, if you subscribe, the state of your sync subscription. Your books and translations are encrypted on your device before they are uploaded, including their titles and pictures, and the encryption keys never leave your devices unencrypted, so the developer cannot read your synced content. The service can see when and how much your devices sync.
 

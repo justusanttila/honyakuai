@@ -164,31 +164,6 @@ final onlineModelsProvider =
       retry: (_, _) => null,
     );
 
-/// The user's key for a service, empty without one. It is the same key that
-/// translates with that provider.
-final voiceKeyProvider = FutureProvider.autoDispose
-    .family<String, OnlineSpeechService>(
-      (ref, service) async =>
-          await ref.watch(settingsServiceProvider).getApiKeyFor(service.id) ??
-          '',
-    );
-
-/// Stores [key] for [service], for translating too.
-Future<void> saveVoiceKey(
-  WidgetRef ref,
-  OnlineSpeechService service,
-  String key,
-) async {
-  final translates = ref.read(aiProviderProvider) == service.id;
-  final current = ref.read(apiKeyProvider.notifier);
-  await ref.read(settingsServiceProvider).setApiKeyFor(service.id, key);
-  if (translates) current.state = key;
-  if (!ref.context.mounted) return;
-  ref
-    ..invalidate(backendsWithKeysProvider)
-    ..invalidate(voiceKeyProvider(service));
-}
-
 /// Whether the voices are on the device, and how their download is doing.
 class VoiceFiles {
   const VoiceFiles({this.missing, this.progress, this.error});

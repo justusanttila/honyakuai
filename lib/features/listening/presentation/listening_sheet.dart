@@ -9,6 +9,7 @@ import '../../../core/providers/database_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../reader/presentation/reader_settings.dart';
 import '../domain/book_listening.dart';
+import '../../settings/presentation/widgets/service_key_field.dart';
 import '../domain/listening_settings.dart';
 import '../domain/pronunciations.dart';
 import '../listening_providers.dart';
@@ -58,9 +59,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
 
   BookListening get _listening => widget.listening;
 
-  /// The key being typed; the field shows while there is none, or while
-  /// another is entered.
-  final _key = TextEditingController();
+  /// Whether another key is being entered in place of the one there is.
   bool _changesKey = false;
 
   @override
@@ -92,7 +91,6 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
 
   Future<void> _use(OnlineSpeechService? service) async {
     setState(() => _changesKey = false);
-    _key.clear();
     unawaited(_listening.endSample());
     await ref.read(listeningSettingsProvider.notifier).use(service);
     await _goOver(service, wasChosen: true);
@@ -125,12 +123,9 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     }
   }
 
-  Future<void> _saveKey(OnlineSpeechService service) async {
-    final key = _key.text.trim();
-    if (key.isEmpty) return;
-    await saveVoiceKey(ref, service, key);
+  Future<void> _saveKey(OnlineSpeechService service, String key) async {
+    await saveServiceKey(ref, service.id, key);
     if (!mounted) return;
-    _key.clear();
     setState(() => _changesKey = false);
     if (_listening.isTrying) return _hearChange();
     await _goOver(service, wasChosen: true);
@@ -252,7 +247,6 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     // The sample ends with the sheet, once that is gone: the reader below it
     // hears of it.
     unawaited(Future.microtask(_listening.endSample));
-    _key.dispose();
     super.dispose();
   }
 
@@ -351,7 +345,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     ThemeData theme,
     TextStyle? quiet,
   ) {
-    final key = ref.watch(voiceKeyProvider(service));
+    final key = ref.watch(serviceKeyProvider(service.id));
     if (!key.hasValue) return const [LinearProgressIndicator()];
     if (key.requireValue.isEmpty || _changesKey) return [_keyField(service)];
     final models = ref.watch(onlineModelsProvider(service));
@@ -406,38 +400,11 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     ];
   }
 
-  Widget _keyField(OnlineSpeechService service) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      TextField(
-        controller: _key,
-        obscureText: true,
-        autocorrect: false,
-        enableSuggestions: false,
-        decoration: InputDecoration(
-          labelText: '${service.label} API key',
-          border: const OutlineInputBorder(),
-          prefixIcon: const Icon(Icons.key),
-        ),
-        onSubmitted: (_) => _saveKey(service),
-      ),
-      const SizedBox(height: 12),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          if (_changesKey)
-            TextButton(
-              onPressed: () => setState(() => _changesKey = false),
-              child: const Text('Cancel'),
-            ),
-          const SizedBox(width: 8),
-          FilledButton(
-            onPressed: () => _saveKey(service),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    ],
+  Widget _keyField(OnlineSpeechService service) => ServiceKeyField(
+    key: ValueKey(service),
+    label: service.label,
+    onSave: (key) => _saveKey(service, key),
+    onCancel: _changesKey ? () => setState(() => _changesKey = false) : null,
   );
 
   List<Widget> _onlineVoice(

@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/core/beta.dart';
 import 'package:honyakuai/features/ai/presentation/chat_composer_style.dart';
+import 'package:honyakuai/features/dictation/dictation_providers.dart';
+import 'package:honyakuai/features/dictation/domain/dictation_settings.dart';
 import 'package:honyakuai/features/dictation/presentation/dictate_button.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -33,7 +35,12 @@ void main() {
     bool downloaded = true,
   }) => tester.pumpWidget(
     ProviderScope(
-      overrides: speech.overrides(downloaded: downloaded),
+      overrides: [
+        ...speech.overrides(downloaded: downloaded),
+        dictationSettingsProvider.overrideWithBuild(
+          (_, _) => const DictationSettings(),
+        ),
+      ],
       child: MaterialApp(home: Scaffold(body: child)),
     ),
   );

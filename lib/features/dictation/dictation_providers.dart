@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -7,11 +8,90 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:speech_input/speech_input.dart';
 
+import '../../core/providers/settings_provider.dart';
 import '../../services/app_logger.dart';
 import '../../services/background_work.dart';
 import 'dictation_beta.dart';
+import 'domain/dictation_settings.dart';
 
-/// The model that writes down speech.
+/// Who writes down speech. Kept on the device: another may not have the model,
+/// or the key.
+class DictationSettingsNotifier extends Notifier<DictationSettings> {
+  static const key = 'dictation_settings';
+
+  @override
+  DictationSettings build() {
+    final raw = ref.watch(sharedPreferencesProvider).getString(key);
+    if (raw == null) return const DictationSettings();
+    try {
+      return DictationSettings.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return const DictationSettings();
+    }
+  }
+
+  /// Has [service] write down speech, or the device when it is null. The
+  /// first time a service is used it is with Whisper, which is cheap and
+  /// heard the names in a novel best, or else with its cheapest model.
+  Future<void> use(OnlineDictationService? service) async {
+    _set(state.copyWith(service: () => service));
+    if (service == null || state.models[service] != null) return;
+    final List<OnlineDictationModel> models;
+    try {
+      models = await ref.read(dictationModelsProvider(service).future);
+    } catch (_) {
+      // The settings say it.
+      return;
+    }
+    if (!ref.mounted || state.models[service] != null) return;
+    final model =
+        models.where((m) => m.id == 'openai/whisper-large-v3').firstOrNull ??
+        models.firstOrNull;
+    if (model != null) choose(service, model);
+  }
+
+  void choose(OnlineDictationService service, OnlineDictationModel model) =>
+      _set(state.copyWith(models: {...state.models, service: model}));
+
+  void speak(String language) => _set(state.copyWith(language: language));
+
+  void _set(DictationSettings settings) {
+    state = settings;
+    unawaited(
+      ref
+          .read(sharedPreferencesProvider)
+          .setString(key, jsonEncode(settings.toJson())),
+    );
+  }
+}
+
+final dictationSettingsProvider =
+    NotifierProvider<DictationSettingsNotifier, DictationSettings>(
+      DictationSettingsNotifier.new,
+    );
+
+/// The models a service has for writing down speech, with their prices.
+final dictationModelsProvider =
+    FutureProvider.family<List<OnlineDictationModel>, OnlineDictationService>(
+      (ref, service) => OnlineDictationModel.of(service),
+      // The settings have a button for it.
+      retry: (_, _) => null,
+    );
+
+/// Connects to a service; tests put one of their own in its place.
+final onlineRecognizerProvider =
+    Provider<
+      SpeechRecognizer Function(
+        OnlineDictationService service,
+        OnlineDictationModel model, {
+        required FutureOr<String> Function() apiKey,
+        String? language,
+      })
+    >((ref) => OnlineRecognizer.new);
+
+/// The model on the device.
 const dictationModel = DictationModel.moonshineBase;
 
 /// The downloaded model, shared by the device's accounts and left out of
@@ -118,22 +198,51 @@ final dictationFilesProvider =
     );
 
 /// Whether the microphone buttons are there: in a beta build, once the model
-/// is downloaded.
-final canDictateProvider = Provider<bool>(
-  (ref) =>
-      dictationInBuild &&
-      ref.watch(dictationFilesProvider.select((files) => files.isReady)),
-);
+/// is downloaded or the chosen service has a key.
+final canDictateProvider = Provider<bool>((ref) {
+  if (!dictationInBuild) return false;
+  final settings = ref.watch(dictationSettingsProvider);
+  return switch (settings.service) {
+    null => ref.watch(dictationFilesProvider.select((files) => files.isReady)),
+    final service =>
+      settings.model != null &&
+          (ref.watch(serviceKeyProvider(service.id)).value ?? '').isNotEmpty,
+  };
+});
+
+/// The device's microphone.
+final microphoneProvider = Provider<Microphone>((ref) => DeviceMicrophone());
 
 /// The app's one dictation, for whichever field or page is spoken to. With
 /// the app out of view the microphone hears nothing, so a recording ends
 /// there.
 final dictationProvider = Provider<Dictation>((ref) {
   final dictation = Dictation(
-    open: () async => SpeechRecognizer.open(
-      dictationModel,
-      await ref.read(dictationStoreProvider.future),
-    ),
+    microphone: ref.watch(microphoneProvider),
+    open: () async {
+      final settings = ref.read(dictationSettingsProvider);
+      if (settings case DictationSettings(:final service?, :final model?)) {
+        return ref.read(onlineRecognizerProvider)(
+          service,
+          model,
+          apiKey: () async =>
+              await ref
+                  .read(settingsServiceProvider)
+                  .getApiKeyFor(service.id) ??
+              '',
+          language: settings.languageCode,
+        );
+      }
+      return SpeechRecognizer.open(
+        dictationModel,
+        await ref.read(dictationStoreProvider.future),
+      );
+    },
+  );
+  // The next recording goes to the one chosen then.
+  ref.listen(
+    dictationSettingsProvider,
+    (_, _) => unawaited(dictation.unload()),
   );
   final lifecycle = AppLifecycleListener(onHide: dictation.finish);
   ref.onDispose(() {
