@@ -947,7 +947,7 @@ void main() {
       await settle(tester);
       await settle(tester);
       expect(speech.said.last, 'The narrator.');
-      expect(find.text('Stop'), findsOneWidget);
+      expect(stopAnswer, findsOneWidget);
 
       dictation.says = 'What does he do?';
       await tester.tap(find.byTooltip('Speak'));
