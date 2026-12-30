@@ -123,7 +123,7 @@ class SelectionPanel extends ConsumerStatefulWidget {
 
 class SelectionPanelState extends ConsumerState<SelectionPanel>
     with TickerProviderStateMixin {
-  final _question = TextEditingController();
+  final _question = SpokenTextController();
   final _field = FocusNode(debugLabel: 'reader selection question');
   final _note = TextEditingController();
   final _askKey = GlobalKey<AskPanelState>();
@@ -271,6 +271,9 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
         selection: selection.text,
         place: selection.place,
         question: question,
+        readsAnswer:
+            question != null &&
+            (selection.spoken != null || _question.hasSpoken),
         // The original shows where there is no translation.
         inSource: selection.untranslated,
         original: selection.original,

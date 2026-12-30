@@ -931,6 +931,10 @@ as a sample is read, in the same voice played 6% slower and so lower
 `spokenAnswer` makes the text: no Markdown, and the original's words by the
 reading beside them, in the passage's furigana or in the glossary, written in
 Latin letters. A word whose reading isn't known is left out.
+The answer to a question asked aloud is read by itself once it is all there
+(`AskPanelState._readAnswer`), also when the question was dictated into the
+panel's field (`SpokenTextController.hasSpoken`), unless the reader is speaking
+or listening again by then. The book still waits for play.
 
 The device's voices take some hundred megabytes, so `BookListening` lets go of
 them when the voice is turned off, and once nothing was read for a minute, also

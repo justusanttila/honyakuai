@@ -18,6 +18,9 @@ import '../../../ai/domain/services/ai_service.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/keep_end_scroll_controller.dart';
+import '../../../dictation/dictation_beta.dart';
+import '../../../dictation/dictation_providers.dart';
+import '../../../dictation/presentation/dictate_button.dart';
 import '../../../listening/domain/spoken_answer.dart';
 import '../../../listening/presentation/read_answer_button.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
@@ -44,6 +47,7 @@ import 'searchable_source.dart';
 /// without asking the model anything. [onBack] leaves those for what was
 /// there before the panel. With [heardOn] the question was asked aloud about
 /// the page of those paragraphs, and [selection] is where the voice was.
+/// With [readsAnswer] the book's voice reads the answer to [question].
 /// [onFlag] flags them instead, and [onClosed] is told when the panel is done.
 /// [openAssistant] brings the Assistant tab into view, for a conversation
 /// taken along to it.
@@ -61,6 +65,7 @@ Future<AskPanel?> loadAskPanel(
   required VoidCallback onClosed,
   Key? key,
   String? question,
+  bool readsAnswer = false,
   bool inSource = false,
   bool original = false,
   bool startEditing = false,
@@ -159,6 +164,7 @@ Future<AskPanel?> loadAskPanel(
     passage: about,
     explainer: ai == null ? null : PassageExplainer(ai: ai, context: about),
     question: question,
+    readsAnswer: readsAnswer,
     onBack: onBack,
     onClose: close,
     startChat: !canChange
@@ -251,6 +257,7 @@ class AskPanel extends StatefulWidget {
     this.continueInAssistant,
     this.editor,
     this.question,
+    this.readsAnswer = false,
     this.startEditing = false,
     this.onFlag,
     this.flagged = false,
@@ -277,6 +284,10 @@ class AskPanel extends StatefulWidget {
   /// What the reader asked, answered in place of an explanation.
   final String? question;
 
+  /// [question] was asked aloud, so the voice reads its answer without being
+  /// told to, if the book is being listened to.
+  final bool readsAnswer;
+
   /// Opens with the paragraphs ready to type in, asking nothing.
   final bool startEditing;
 
@@ -297,7 +308,7 @@ class AskPanel extends StatefulWidget {
 
 class AskPanelState extends State<AskPanel> {
   final _turns = <ExplainTurn>[];
-  final _question = TextEditingController();
+  final _question = SpokenTextController();
   final _focus = FocusNode();
   final _scroll = KeepEndScrollController();
 
@@ -311,6 +322,10 @@ class AskPanelState extends State<AskPanel> {
 
   EditorChat? _chat;
   final _openToolGroups = <String>{};
+
+  /// The answer to come is to a question asked aloud, and is read once it is
+  /// all there.
+  late bool _readsAnswer = widget.readsAnswer;
 
   late bool _editing = widget.startEditing;
 
@@ -349,8 +364,52 @@ class AskPanelState extends State<AskPanel> {
   }
 
   void _chatChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    _readAnswer();
   }
+
+  /// Has the voice read the answer to a question asked aloud, once the model
+  /// is done with it. Not when the reader has gone on meanwhile: to speaking
+  /// again, or to listening to something else.
+  void _readAnswer() {
+    if (!_readsAnswer || _busy) return;
+    final answer = _answerThere;
+    if (answer == null) return;
+    _readsAnswer = false;
+    final voice = AnswerVoice.find(context);
+    if (voice == null || !voice.isOn || voice.isGoing || _speaks) return;
+    final text = _spoken(answer.text);
+    if (text.isNotEmpty) unawaited(voice.readAside(answer.id, text));
+  }
+
+  /// The answer to the last question. Null without one, which a retry may
+  /// still bring.
+  ({Object id, String text})? get _answerThere {
+    final chat = _chat;
+    if (chat == null) {
+      final turn = _turns.lastOrNull;
+      if (turn == null || _error != null || turn.answer.isEmpty) return null;
+      return (id: turn, text: turn.answer);
+    }
+    // Between two rounds of tools it isn't done.
+    if (chat.awaitingApproval && chat.pendingProposals.isEmpty) return null;
+    for (final entry in chat.entries.reversed) {
+      if (entry is ErrorEntry || entry is UserEntry) return null;
+      if (entry is AssistantEntry && entry.text.trim().isNotEmpty) {
+        return (id: entry.id, text: entry.text);
+      }
+    }
+    return null;
+  }
+
+  /// Whether the microphone is on, which would hear the voice.
+  bool get _speaks =>
+      dictationInBuild &&
+      !ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(dictationProvider).isIdle;
 
   void _ask(String? question) {
     _turns.add(ExplainTurn(question));
@@ -396,6 +455,7 @@ class AskPanelState extends State<AskPanel> {
                 _error = 'The model sent an empty answer.';
               }
             });
+            _readAnswer();
           },
           cancelOnError: true,
         );
@@ -403,6 +463,7 @@ class AskPanelState extends State<AskPanel> {
   }
 
   void _stop() {
+    _readsAnswer = false;
     _cancel?.cancel();
     _chat?.cancel();
   }
@@ -419,11 +480,13 @@ class AskPanelState extends State<AskPanel> {
 
   void _send(String text) {
     if (_busy) return;
+    final spoken = _question.hasSpoken;
     _question.clear();
-    _say(text);
+    _say(text, spoken: spoken);
   }
 
-  void _say(String text) {
+  void _say(String text, {bool spoken = false}) {
+    _readsAnswer = spoken;
     final chat = _conversation();
     if (chat == null) {
       setState(() => _ask(text));
@@ -822,13 +885,13 @@ class AskPanelState extends State<AskPanel> {
   }
 
   /// The button that has the book's voice read an answer.
-  Widget _readAloud(Object id, String answer) => ReadAnswerButton(
-    id: id,
-    text: () => spokenAnswer(
-      answer,
-      readings: _readings,
-      language: widget.passage.languages.source.name,
-    ),
+  Widget _readAloud(Object id, String answer) =>
+      ReadAnswerButton(id: id, text: () => _spoken(answer));
+
+  String _spoken(String answer) => spokenAnswer(
+    answer,
+    readings: _readings,
+    language: widget.passage.languages.source.name,
   );
 
   /// How words of the passage are read, as far as the book or its glossary
