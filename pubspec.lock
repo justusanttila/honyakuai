@@ -12,9 +12,11 @@ packages:
   account_databases:
     dependency: "direct main"
     description:
-      path: "/home/user/account_databases"
-      relative: false
-    source: path
+      path: "."
+      ref: "48110ac556ef395ebe31da25b52102fa0bf754f8"
+      resolved-ref: "48110ac556ef395ebe31da25b52102fa0bf754f8"
+      url: "https://github.com/justusanttila/account_databases.git"
+    source: git
     version: "0.1.0"
   analyzer:
     dependency: transitive
@@ -43,9 +45,11 @@ packages:
   anttila_updater:
     dependency: "direct main"
     description:
-      path: "/home/user/anttila_updater"
-      relative: false
-    source: path
+      path: "."
+      ref: "2e8cb35355b86df17388109c7b9a1bae5e110c3c"
+      resolved-ref: "2e8cb35355b86df17388109c7b9a1bae5e110c3c"
+      url: "https://github.com/justusanttila/anttila_updater.git"
+    source: git
     version: "0.1.0"
   app_links:
     dependency: transitive
@@ -234,9 +238,11 @@ packages:
   conversation_ui:
     dependency: "direct main"
     description:
-      path: "/home/user/conversation_ui"
-      relative: false
-    source: path
+      path: "."
+      ref: "521407028be9ee29a945069d12f3c698eaabe29a"
+      resolved-ref: "521407028be9ee29a945069d12f3c698eaabe29a"
+      url: "https://github.com/justusanttila/conversation_ui.git"
+    source: git
     version: "0.1.0"
   convert:
     dependency: transitive
@@ -361,16 +367,20 @@ packages:
   drift_row_sync:
     dependency: "direct main"
     description:
-      path: "/home/user/drift_row_sync"
-      relative: false
-    source: path
+      path: "."
+      ref: e0adc054ffe7c2f7e0ad7630cfc0bcb85d861578
+      resolved-ref: e0adc054ffe7c2f7e0ad7630cfc0bcb85d861578
+      url: "https://github.com/justusanttila/drift_row_sync.git"
+    source: git
     version: "0.1.5"
   encrypted_sync:
     dependency: "direct main"
     description:
-      path: "/home/user/encrypted_sync"
-      relative: false
-    source: path
+      path: "."
+      ref: "9f25aeadefcbf61a559f42db1376bcdda4783be7"
+      resolved-ref: "9f25aeadefcbf61a559f42db1376bcdda4783be7"
+      url: "https://github.com/justusanttila/encrypted_sync.git"
+    source: git
     version: "0.1.0"
   epubx:
     dependency: "direct main"
@@ -947,9 +957,11 @@ packages:
   multi_provider_ai:
     dependency: "direct main"
     description:
-      path: "/home/user/multi_provider_ai"
-      relative: false
-    source: path
+      path: "."
+      ref: "6943a3361b0b7549c00d5c29f2ae4f556c80947c"
+      resolved-ref: "6943a3361b0b7549c00d5c29f2ae4f556c80947c"
+      url: "https://github.com/justusanttila/multi_provider_ai.git"
+    source: git
     version: "0.1.0"
   native_toolchain_c:
     dependency: transitive
@@ -1170,9 +1182,11 @@ packages:
   read_aloud:
     dependency: "direct main"
     description:
-      path: "/home/user/local_speech"
-      relative: false
-    source: path
+      path: "."
+      ref: "035c3fddefcac879d3a1a72acac7c024448253eb"
+      resolved-ref: "035c3fddefcac879d3a1a72acac7c024448253eb"
+      url: "https://github.com/justusanttila/read_aloud.git"
+    source: git
     version: "0.1.0"
   realtime_client:
     dependency: transitive
@@ -1382,9 +1396,11 @@ packages:
   speech_input:
     dependency: "direct main"
     description:
-      path: "/home/user/speech_input"
-      relative: false
-    source: path
+      path: "."
+      ref: fd2a018b10e46a36f02c2ce1a3e8d51507c30474
+      resolved-ref: fd2a018b10e46a36f02c2ce1a3e8d51507c30474
+      url: "https://github.com/justusanttila/speech_input.git"
+    source: git
     version: "0.1.0"
   sqlite3:
     dependency: "direct main"
