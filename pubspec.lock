@@ -1397,8 +1397,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: d6d6470abe0628862ef43463e8b1748dc86a4f43
-      resolved-ref: d6d6470abe0628862ef43463e8b1748dc86a4f43
+      ref: fd2a018b10e46a36f02c2ce1a3e8d51507c30474
+      resolved-ref: fd2a018b10e46a36f02c2ce1a3e8d51507c30474
       url: "https://github.com/justusanttila/speech_input.git"
     source: git
     version: "0.1.0"
