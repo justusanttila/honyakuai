@@ -893,7 +893,19 @@ with the original, and tells the model that the question was spoken and names
 may be misheard; `followUpPromptFor` has it look at the whole glossary for
 one, since `list_glossary` only finds what is spelled right. Going on with
 the book drops the question.
-The microphone permission and the plugins are in every build, beta or not.
+On Android a question can also be asked with headphones alone, while the voice
+is paused: three presses, or the skip back that headphones make of them
+(`ListeningService.headphones`, `_askByButton`). A chime says that the
+microphone is on, one press ends it, two forget it. A Bluetooth headset may
+take the recording for a call and hang up when pressed, which counts as that
+one press (`asked`). Until the book is read on or moved, the next question goes
+on in the same conversation. This works with the screen off too. Android allows
+it because the player's service is of the type `microphone` as well, which it
+can only become in view (`mayHear`, `PhonePlayer.hearsUnseen`). Flutter builds
+nothing then, so while an answer is awaited `_drawUnseen` has the panel built
+that asks for it; the page is the paragraphs around the voice
+(`_askedUnseen`), and what goes wrong is said by the voice.
+The microphone permissions and the plugins are in every build, beta or not.
 
 **Reading aloud** (`lib/features/listening`) works for English
 translations only: the reader has no button for it in other languages. The
@@ -926,9 +938,10 @@ While a voice is tried (`tryVoice`) the book waits, paused at its sentence
 book goes on (`_remakes`). `getReady` loads the voice and waits at a sentence
 without a sound. Paused, every way to another sentence only moves where it
 waits (`_waitAt`), and the device makes that sentence meanwhile (`_makeSoon`).
-An answer of the AI in the reader's Ask panel has a Read aloud button while
-the voice is on (`ReadAnswerButton`, which finds the voice through
-`AnswerVoice` and so shows nowhere else). `BookListening.readAside` reads it
+The top of the reader's Ask panel has a button while the voice is on that
+reads the newest answer of the AI aloud (`ReadAnswerButton`, which finds the
+voice through `AnswerVoice` and so shows nowhere else).
+`BookListening.readAside` reads it
 as a sample is read, in the same voice played 6% slower and so lower
 (`VoiceOutput`), and the book goes on afterwards if it was being read.
 `spokenAnswer` makes the text: no Markdown, and the original's words by the
@@ -972,9 +985,11 @@ The reader's half is the mixin `_Listening` (reader_listening.dart). It marks
 the words being read (`_MatchMarks.spoken`) and turns to the page the voice is
 on, also in the middle of a sentence; a selection, a search or a finger on the
 page holds that up. Turning a page by hand pauses the voice (`_turnedByHand`),
-unless the sentence being read ends there anyway. "Back to where the voice
-was" then leads there, and going on starts from the page shown
-(`_toggleVoice`), whose first sentence is marked (`_findTopWords`).
+unless the sentence being read ends there anyway. The sentence it was at stays
+marked, and an arrow in the bar points to that page and leads there
+(`_backToVoice`). The sentence buttons go on from the marked one, while play
+starts from the page shown (`_toggleVoice`), which moves the mark. A question
+asked aloud is about the page shown (`_topWords`).
 The voice's bar (`ListeningBar`) floats over the page for as long as the voice
 is on. The page stays still under it; the bar is dragged up or down instead, and
 its place is kept on the device (`listening_bar_place`). A ring

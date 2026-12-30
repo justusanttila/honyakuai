@@ -19,7 +19,7 @@ order: 15
 <ul>
   <li>The round arrows go a sentence back or forward. The other buttons open the settings and close the player.</li>
   <li>Drag the player up or down if it covers what you read.</li>
-  <li>Turning a page by hand pauses the voice. Play then goes on from the page you see, or go back to where the voice was.</li>
+  <li>Turning a page by hand pauses the voice, and the sentence it stopped at stays underlined. The arrow that appears in the player takes you back there, or press play to go on from the page you see.</li>
   <li>To start somewhere else on the page, select a word there and choose <strong>Listen from here</strong>.</li>
   <li>On a computer, the space bar pauses and goes on.</li>
   <li>An orange or red ring round the play button means that the device makes speech only about as fast as you hear it, or slower, so there may be gaps.</li>
@@ -37,4 +37,4 @@ order: 15
 <p>While the voice is on, select the word in the reader and choose <strong>Pronunciation</strong>. Write it as it sounds, in plain letters, such as <em>shee-roh-gah-nay</em>, and tap the speaker to hear it. <strong>Suggest spellings</strong> asks your translation model for ideas. Save it for this series or for all books. The words you saved are under <strong>Pronunciations</strong> in the Listen settings.</p>
 
 <h3>Hearing the AI's Answers</h3>
-<p>While the voice is on, an answer in the reader's <strong>Ask</strong> panel has a <strong>Read aloud</strong> button. The same voice reads it a little lower, and if the book was being read, it goes on afterwards.</p>
+<p>While the voice is on, the reader's <strong>Ask</strong> panel has a speaker button at the top, beside the pencil, that reads the newest answer aloud. The same voice reads it a little lower, and if the book was being read, it goes on afterwards.</p>

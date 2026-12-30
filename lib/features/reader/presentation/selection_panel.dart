@@ -195,6 +195,16 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
             : media.viewPadding.bottom - media.padding.bottom);
   }
 
+  /// Typed text in the panel that isn't saved.
+  bool get hasDraft => _askKey.currentState?.hasDraft ?? false;
+
+  /// Asks [question], spoken, in the conversation that is open. False without
+  /// one, or while it is still at work.
+  bool followUp(String question) =>
+      _view == _View.ask &&
+      !_closing &&
+      (_askKey.currentState?.followUp(question) ?? false);
+
   void _fieldFocusChanged() {
     if (_field.hasFocus) widget.onHold();
   }

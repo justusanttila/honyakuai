@@ -200,4 +200,52 @@ void main() {
     expect(microphone, findsNothing);
     await tester.pump(const Duration(minutes: 1));
   });
+
+  testWidgets('a recording ends with the app out of view, unless it is made '
+      'for that', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        microphoneProvider.overrideWithValue(speech),
+        dictationSettingsProvider.overrideWithBuild(
+          (_, _) => const DictationSettings(),
+        ),
+        dictationStoreProvider.overrideWith((_) => throw StateError('none')),
+      ],
+    );
+    addTearDown(container.dispose);
+    final dictation = container.read(dictationProvider);
+    for (final (owner, goesOn) in [
+      (Object(), false),
+      (_Unseen(false), false),
+      (_Unseen(true), true),
+    ]) {
+      unawaited(dictation.record(owner).then<void>((_) {}, onError: (_) {}));
+      await tester.pump();
+      expect(speech.isOn, isTrue);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      expect(speech.isOn, goesOn);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      dictation.cancel();
+      await tester.pump();
+    }
+    await tester.pump(const Duration(minutes: 1));
+  });
+}
+
+class _Unseen implements UnseenSpeaker {
+  _Unseen(this.recordsUnseen);
+
+  @override
+  final bool recordsUnseen;
 }

@@ -16,6 +16,12 @@ typedef PhonePlayerView = ({
   /// known, and whether the voice is moving on just now.
   ({Duration at, Duration length})? progress,
   bool moving,
+
+  /// Whether pressing headphones three times asks a question while the voice
+  /// is paused, and whether one is being asked or answered: the phone stays
+  /// awake for it.
+  bool asks,
+  bool asking,
 });
 
 /// A button of the player, or of headphones. Android also presses them, such
@@ -28,6 +34,13 @@ enum PhonePlayerButton {
   next,
   previousChapter,
   nextChapter,
+
+  /// Headphones pressed three times while the voice is paused.
+  ask,
+
+  /// A headset ended the recording itself: many take the microphone for a
+  /// phone call, and hang up when they are pressed.
+  asked,
 }
 
 /// Android's own player, in the notification drawer and on the lock screen.
@@ -46,6 +59,17 @@ class PhonePlayer {
   /// Called with the place in the chapter its bar was dragged to.
   final ValueChanged<Duration> onSeek;
   PhonePlayerView? _shown;
+
+  /// Whether the microphone hears with the app out of view or the screen off.
+  /// Android allows that only to a player that was started in view, once the
+  /// user let the app use the microphone.
+  static bool get hearsUnseen => _hearsUnseen;
+  static bool _hearsUnseen = false;
+
+  /// A short sound, in the headset or on the phone: the microphone is on.
+  static void chime() {
+    if (supported) unawaited(_send('chime'));
+  }
 
   /// The reader the buttons go to.
   static PhonePlayer? _owner;
@@ -68,6 +92,8 @@ class PhonePlayer {
         'at': view.progress?.at.inMilliseconds,
         'length': view.progress?.length.inMilliseconds,
         'moving': view.moving,
+        'asks': view.asks,
+        'asking': view.asking,
       }),
     );
   }
@@ -86,6 +112,10 @@ class PhonePlayer {
   }
 
   static Future<void> _pressed(MethodCall call) async {
+    if (call.method == 'microphone') {
+      _hearsUnseen = call.arguments as bool;
+      return;
+    }
     if (call.method == 'seek') {
       _owner?.onSeek(Duration(milliseconds: call.arguments as int));
       return;

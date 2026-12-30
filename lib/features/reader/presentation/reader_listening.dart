@@ -1,8 +1,18 @@
 part of 'reader_view.dart';
 
+/// What a question asked aloud is about: the sentence the voice was at, and
+/// the first and last paragraph of the page.
+typedef _AskedAbout = ({
+  List<_HeldRange> ranges,
+  List<SelectedPassage> passages,
+  SelectedPlace? place,
+  int first,
+  int last,
+});
+
 /// Reading the book aloud: the words being read are marked, the pages turn
 /// with the voice, and turning one by hand pauses it.
-mixin _Listening on ConsumerState<ReaderView> {
+mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
   /// The voice, made when it is first asked for.
   BookListening? _listening;
   ListeningStatus _voiceWas = ListeningStatus.off;
@@ -142,8 +152,8 @@ mixin _Listening on ConsumerState<ReaderView> {
           listening: _voice,
           onReady: _turnOn,
           onToggle: _toggleVoice,
-          onPrevious: () => _moveVoice(_voice.previous, fromPage: true),
-          onNext: () => _moveVoice(_voice.next, fromPage: true),
+          onPrevious: () => _moveVoice(_voice.previous),
+          onNext: () => _moveVoice(_voice.next),
         ),
       ),
     );
@@ -212,31 +222,161 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// The voice is quiet while the reader speaks, here or into a field.
   void _dictationChanged() {
     if (!mounted) return;
+    if (_asksAloud && _askedByButton) {
+      final was = _dictationWas;
+      _dictationWas = _dictation!.status;
+      // Only now is anything heard; a Bluetooth headset takes a moment.
+      if (was != _dictationWas && _dictationWas == DictationStatus.recording) {
+        PhonePlayer.chime();
+      }
+    }
     if (!_dictation!.isIdle && (_listening?.isGoing ?? false)) {
       _listening!.pause();
     }
     setState(() {});
   }
 
+  /// The question was started with the headphones, by someone who may not be
+  /// looking at the phone.
+  bool _askedByButton = false;
+  DictationStatus _dictationWas = DictationStatus.idle;
+
+  @override
+  bool get recordsUnseen => _askedByButton && PhonePlayer.hearsUnseen;
+
+  /// Whether pressing headphones three times asks a question.
+  bool get _canAskByButton =>
+      _dictation != null && ref.read(canDictateProvider);
+
+  /// Whether a question is being asked, or its answer is on its way.
+  bool get _awaitsAnswer => _answerTimer != null;
+  Timer? _answerTimer;
+  Timer? _unseenFrames;
+
+  /// The phone stays awake, and works out of view, until the voice has the
+  /// answer, or none came for long.
+  void _awaitAnswer() {
+    _answerTimer?.cancel();
+    _answerTimer = Timer(const Duration(minutes: 5), () {
+      if (mounted) _answerIsHere();
+    });
+    _drawUnseen();
+    _showPlayer();
+  }
+
+  void _answerIsHere() {
+    if (_answerTimer == null) return;
+    _answerTimer!.cancel();
+    _answerTimer = null;
+    _unseenFrames?.cancel();
+    _unseenFrames = null;
+    _showPlayer();
+  }
+
+  /// Out of view Flutter builds nothing, but it is the panel that asks the
+  /// AI and has the answer read. So while one is awaited it is built all the
+  /// same, and is there with the answer when the app is back.
+  void _drawUnseen() {
+    if (!_awaitsAnswer || !_state._hidden || _unseenFrames != null) return;
+    _unseenFrames = Timer.periodic(const Duration(milliseconds: 200), (timer) {
+      if (mounted && _state._hidden) {
+        WidgetsBinding.instance.scheduleWarmUpFrame();
+        return;
+      }
+      timer.cancel();
+      _unseenFrames = null;
+    });
+  }
+
+  /// What went wrong with a question. One started with the headphones is
+  /// also told by the voice.
+  void _tellAsker(String message) {
+    final voice = _listening;
+    if (!mounted || !_askedByButton || voice == null) return;
+    if (!voice.isOn || voice.isGoing) return;
+    unawaited(voice.readAside(this, message));
+  }
+
+  /// Whether the book wasn't read on or moved since the last question: the
+  /// next one goes on with that conversation.
+  bool _asksFurther = false;
+
+  /// Three presses of the headphones, while the voice is paused.
+  void _askByButton() {
+    final dictation = _dictation;
+    if (dictation == null || !ref.read(canDictateProvider)) return;
+    if (_asksAloud) return _endQuestion();
+    _askedByButton = true;
+    _dictationWas = DictationStatus.idle;
+    final snacks = Snacks.of(_state._pageAreaKey.currentContext ?? context);
+    void refuse(String message) {
+      snacks.info(message);
+      _tellAsker(message);
+    }
+
+    if (_state._hidden && !PhonePlayer.hearsUnseen) {
+      return refuse('To ask a question, open the app first.');
+    }
+    if (_state._panelKey.currentState?.hasDraft ?? false) {
+      return refuse('Save the paragraph you are editing first.');
+    }
+    // An answer paused halfway keeps the book's place from being known.
+    unawaited(_listening?.endAside());
+    unawaited(_askAloud(byButton: true));
+  }
+
+  /// The question is over. What comes before the microphone is on is a press
+  /// too many, not an end.
+  void _endQuestion() {
+    if (_dictation!.status == DictationStatus.recording) _dictation!.finish();
+  }
+
   /// The microphone on the voice's bar: the first tap records a question
-  /// about the page, the second has it answered.
-  Future<void> _askAloud() async {
+  /// about the page, the second has it answered. With [byButton] it was
+  /// started with the headphones, maybe with the app out of view.
+  Future<void> _askAloud({bool byButton = false}) async {
     final dictation = _dictation!;
     if (_asksAloud) return dictation.finish();
+    _askedByButton = byButton;
     final snacks = Snacks.of(_state._pageAreaKey.currentContext ?? context);
+    void refuse(void Function(String) show, String message) {
+      show(message);
+      _tellAsker(message);
+    }
+
     if (ref.read(aiServiceProvider) == null) {
-      snacks.warning('Choose a model in Settings first.');
-      return;
+      return refuse(snacks.warning, 'Choose a model in Settings first.');
     }
     // What was heard when the reader stopped, also if the page is another
     // one once the question is there.
-    final asked = _askedAbout();
-    if (asked == null) {
-      snacks.info('There is nothing translated on this page to ask about.');
-      return;
+    const nothing = 'There is nothing translated on this page to ask about.';
+    final unseen = _state._hidden;
+    final words = _listening?.words;
+    var asked = unseen ? null : _askedAbout();
+    if (!unseen && asked == null) return refuse(snacks.info, nothing);
+    _awaitAnswer();
+    final question = await dictate(
+      dictation,
+      this,
+      snacks,
+      onFailed: _tellAsker,
+    );
+    if (question == null || !mounted) return _answerIsHere();
+    if (byButton &&
+        _asksFurther &&
+        (_state._panelKey.currentState?.followUp(question) ?? false)) {
+      return _awaitAnswer();
     }
-    final question = await dictate(dictation, this, snacks);
-    if (question == null || !mounted) return;
+    if (unseen) {
+      asked = await _askedUnseen(words);
+      if (!mounted) return;
+    }
+    if (asked == null) {
+      _answerIsHere();
+      return refuse(snacks.info, nothing);
+    }
+    _awaitAnswer();
+    _asksFurther = true;
     // A panel that is open is about other words.
     if (_state._picked != null) {
       setState(_state._dropPicked);
@@ -260,17 +400,55 @@ mixin _Listening on ConsumerState<ReaderView> {
     _state._setChrome(false);
   }
 
-  /// The sentence the voice is at, or that it goes on with on a page turned
-  /// to by hand, and the first and last paragraph of the page. Null for a
+  /// How many paragraphs before and after the voice stand for the page while
+  /// none is shown.
+  static const _unseenBefore = 8;
+  static const _unseenAfter = 2;
+
+  /// As [_askedAbout], with the app out of view: the page still shows where
+  /// the voice was then, so it goes by the paragraphs around [words].
+  Future<_AskedAbout?> _askedUnseen(
+    ({String chapter, List<SpokenRange> ranges})? words,
+  ) async {
+    final listed = words == null
+        ? null
+        : _bookNow?.chapters
+              .where((chapter) => chapter.key == words.chapter)
+              .firstOrNull;
+    if (listed == null) return null;
+    final chapter = await _state._textForSearch(listed);
+    if (chapter == null) return null;
+    final told = [
+      for (final (index, block) in chapter.blocks.indexed)
+        if (block is ReaderTextBlock && block.ref != null) index,
+    ];
+    var ranges = [
+      for (final range in _rangesIn(chapter, words))
+        if (told.contains(range.block)) range,
+    ];
+    if (ranges.isEmpty) {
+      // At a title it is about the paragraph under it.
+      final at = words!.ranges.firstOrNull?.block ?? 0;
+      final block = told.where((block) => block > at).firstOrNull;
+      if (block == null) return null;
+      final text = (chapter.blocks[block] as ReaderTextBlock).text.plain;
+      ranges = [_HeldRange(chapter.key, block, 0, text.length, text)];
+    }
+    final first = told.indexOf(ranges.first.block);
+    final last = told.indexOf(ranges.last.block);
+    return _askedOf(chapter, ranges, [
+      for (final block in told.sublist(
+        math.max(0, first - _unseenBefore),
+        math.min(told.length, last + 1 + _unseenAfter),
+      ))
+        (chapter.blocks[block] as ReaderTextBlock).ref!,
+    ]);
+  }
+
+  /// The sentence the voice is at, or that it would start with on a page
+  /// turned to by hand, and the first and last paragraph of the page. Null for a
   /// page without a translation.
-  ({
-    List<_HeldRange> ranges,
-    List<SelectedPassage> passages,
-    SelectedPlace? place,
-    int first,
-    int last,
-  })?
-  _askedAbout() {
+  _AskedAbout? _askedAbout() {
     final onScreen = _state._pagesOnScreen;
     if (onScreen == null || onScreen.$1.isMissing) return null;
     final (chapter, pages) = onScreen;
@@ -280,7 +458,7 @@ mixin _Listening on ConsumerState<ReaderView> {
     };
     // Chapter titles have nothing to ask about.
     var ranges = [
-      for (final range in _spokenRanges(chapter))
+      for (final range in _rangesIn(chapter, _topWords ?? _listening?.words))
         if (told(range.block) != null) range,
     ];
     final slices = [
@@ -308,23 +486,33 @@ mixin _Listening on ConsumerState<ReaderView> {
         ),
       ];
     }
-    final index = told(ranges.first.block)!.ref!.chapterIndex;
+    return _askedOf(chapter, ranges, [
+      for (final slice in slices) told(slice.block)!.ref!,
+    ]);
+  }
+
+  /// [ranges] of [chapter] on a page with the paragraphs [page].
+  static _AskedAbout _askedOf(
+    ReaderChapter chapter,
+    List<_HeldRange> ranges,
+    List<ParagraphRef> page,
+  ) {
+    ParagraphRef refOf(_HeldRange range) =>
+        (chapter.blocks[range.block] as ReaderTextBlock).ref!;
+    final index = refOf(ranges.first).chapterIndex;
     ranges = [
       for (final range in ranges)
-        if (told(range.block)!.ref!.chapterIndex == index) range,
+        if (refOf(range).chapterIndex == index) range,
     ];
     final numbers = [
-      for (final slice in slices)
-        if (told(slice.block)!.ref! case final ref
-            when ref.chapterIndex == index)
-          ref.number,
-      for (final range in ranges) told(range.block)!.ref!.number,
+      for (final ref in page)
+        if (ref.chapterIndex == index) ref.number,
+      for (final range in ranges) refOf(range).number,
     ];
     return (
       ranges: ranges,
       passages: [
-        for (final range in ranges)
-          SelectedPassage(told(range.block)!.ref!, range.words),
+        for (final range in ranges) SelectedPassage(refOf(range), range.words),
       ],
       place: _ReaderViewState._placeOf(chapter, ranges),
       first: numbers.reduce(math.min),
@@ -419,6 +607,10 @@ mixin _Listening on ConsumerState<ReaderView> {
     _voiceWas = voice.status;
     final wasAside = _voiceWasAside;
     _voiceWasAside = voice.aside != null;
+    if (voice.isGoing || !voice.isOn) {
+      _answerIsHere();
+      if (voice.aside == null) _asksFurther = false;
+    }
     // Going on with the book, or turning the voice off, drops the question.
     if (_asksAloud && (voice.isGoing || !voice.isOn)) _dictation!.cancel();
     if (_hidesBars && voice.status == ListeningStatus.playing) {
@@ -479,6 +671,8 @@ mixin _Listening on ConsumerState<ReaderView> {
       nextChapter: voice.hasNextChapter,
       progress: voice.progress,
       moving: voice.status == ListeningStatus.playing,
+      asks: _canAskByButton,
+      asking: _awaitsAnswer,
     ));
     if (!_hasCover) {
       _hasCover = true;
@@ -507,7 +701,26 @@ mixin _Listening on ConsumerState<ReaderView> {
       _player.hide();
       return;
     }
+    if (_asksAloud) {
+      switch (button) {
+        case PhonePlayerButton.play:
+        case PhonePlayerButton.pause:
+        case PhonePlayerButton.ask:
+        case PhonePlayerButton.asked:
+          return _endQuestion();
+        case PhonePlayerButton.previous:
+        case PhonePlayerButton.next:
+          return _dictation!.cancel();
+        case PhonePlayerButton.stop:
+        case PhonePlayerButton.previousChapter:
+        case PhonePlayerButton.nextChapter:
+      }
+    }
     switch (button) {
+      case PhonePlayerButton.ask:
+        if (!voice.isGoing) _askByButton();
+      case PhonePlayerButton.asked:
+        break;
       case PhonePlayerButton.play:
         if (!voice.isGoing) _toggleVoice();
       case PhonePlayerButton.pause:
@@ -515,9 +728,9 @@ mixin _Listening on ConsumerState<ReaderView> {
       case PhonePlayerButton.stop:
         unawaited(voice.stop());
       case PhonePlayerButton.previous:
-        _moveVoice(voice.previous, fromPage: true);
+        _moveVoice(voice.previous);
       case PhonePlayerButton.next:
-        _moveVoice(voice.next, fromPage: true);
+        _moveVoice(voice.next);
       case PhonePlayerButton.previousChapter:
         _moveVoice(voice.previousChapter);
       case PhonePlayerButton.nextChapter:
@@ -651,55 +864,50 @@ mixin _Listening on ConsumerState<ReaderView> {
     _followVoice();
   }
 
-  /// The buttons for the sentence before and after go by where the voice is,
-  /// and take the page there. With [fromPage] they go by the page shown when
-  /// the reader has turned to another one, as the play button does.
-  void _moveVoice(VoidCallback move, {bool fromPage = false}) {
-    final voice = _listening!;
-    final top = fromPage && !voice.isGoing && _awayFromVoice
-        ? _topOfPage()
-        : null;
+  /// Whether the voice is on a page before the one shown.
+  bool get _voiceIsBefore {
+    final reader = _state;
+    if (_voicePage case final page?) {
+      return page < (reader._controller?.page?.round() ?? 0);
+    }
+    final chapter = reader._book?.indexOfKey(_listening!.place!.chapter) ?? 0;
+    return chapter < reader._chapter;
+  }
+
+  /// Moves the voice from where it is, also when the reader has turned to
+  /// another page, and takes the page there.
+  void _moveVoice(VoidCallback move) {
+    _asksFurther = false;
     _stayWithVoice();
-    if (top == null) return move();
-    unawaited(
-      voice.waitAt(top, page: true).then((_) {
-        if (mounted && voice.isOn) move();
-      }),
-    );
+    move();
   }
 
   /// The words the play button starts with when the reader has turned away
   /// from the voice: those at the top of the page shown.
-  ({String chapter, List<SpokenRange> ranges})? _topWords;
-  (ReaderChapter, ListeningText)? _topText;
-
-  /// Looked at once for all pages, as a page view being laid out can't say
-  /// which one it shows.
-  void _findTopWords() {
-    _topWords = null;
-    if (!_awayFromVoice || _listening!.isGoing) return;
+  ({String chapter, List<SpokenRange> ranges})? get _topWords {
+    if (!_awayFromVoice || _listening!.isGoing) return null;
     final top = _topOfPage();
     final chapter = _state._pagesOnScreen?.$1;
-    if (top == null || chapter == null) return;
-    if (!identical(_topText?.$1, chapter)) {
-      _topText = (chapter, ListeningText.of(chapter));
-    }
-    final text = _topText!.$2;
+    if (top == null || chapter == null) return null;
+    final text = ListeningText.of(chapter);
     final start = text.sentenceFrom(top.block, top.offset);
-    if (start >= text.text.length) return;
-    _topWords = (
+    if (start >= text.text.length) return null;
+    return (
       chapter: chapter.key,
       ranges: text.rangesOf(start, text.endOf(start)),
     );
   }
 
-  ({String chapter, List<SpokenRange> ranges})? get _wordsToMark =>
-      _topWords ?? _listening?.words;
-
   /// The words of [chapter] being read aloud, or to be read next, for its
-  /// pages to mark.
-  List<_HeldRange> _spokenRanges(ReaderChapter chapter) {
-    final words = _wordsToMark;
+  /// pages to mark. They stay marked where the voice was paused while the
+  /// reader looks at other pages.
+  List<_HeldRange> _spokenRanges(ReaderChapter chapter) =>
+      _rangesIn(chapter, _listening?.words);
+
+  static List<_HeldRange> _rangesIn(
+    ReaderChapter chapter,
+    ({String chapter, List<SpokenRange> ranges})? words,
+  ) {
     if (words == null || words.chapter != chapter.key) return const [];
     return [
       for (final (:block, :start, :end) in words.ranges)
@@ -730,9 +938,12 @@ mixin _Listening on ConsumerState<ReaderView> {
       listening: voice,
       colors: colors,
       onToggle: _toggleVoice,
-      onPrevious: () => _moveVoice(voice.previous, fromPage: true),
-      onNext: () => _moveVoice(voice.next, fromPage: true),
+      onPrevious: () => _moveVoice(voice.previous),
+      onNext: () => _moveVoice(voice.next),
       onSettings: () => unawaited(_showListening()),
+      wayBack: _awayFromVoice
+          ? (isBefore: _voiceIsBefore, onPressed: _backToVoice)
+          : null,
       microphone: ref.watch(canDictateProvider) ? _microphone(colors) : null,
     );
   }
@@ -769,12 +980,6 @@ mixin _Listening on ConsumerState<ReaderView> {
             _ => 'Ask your question, then tap again',
           },
         )
-      : _awayFromVoice
-      ? ListeningChip(
-          colors: colors,
-          text: 'Back to where the voice was',
-          onTap: _backToVoice,
-        )
       : _listening!.isLoading
       ? ShownLate(
           child: ListeningChip(colors: colors, text: 'Loading the voice…'),
@@ -784,6 +989,7 @@ mixin _Listening on ConsumerState<ReaderView> {
   /// The app went out of view. iOS stops it there, and the voice would break
   /// off mid-word; on Android the player keeps it going.
   void _listeningHidden() {
+    _drawUnseen();
     if (defaultTargetPlatform == TargetPlatform.iOS) _listening?.pause();
     _keepUnseen();
   }
@@ -830,6 +1036,9 @@ mixin _Listening on ConsumerState<ReaderView> {
 
   void _endListening() {
     _followsSoon?.cancel();
+    _answerTimer?.cancel();
+    _answerTimer = null;
+    _unseenFrames?.cancel();
     if (_dictation case final dictation?) {
       dictation.removeListener(_dictationChanged);
       // Buttons that listen to it can't be told while the tree is taken down.

@@ -327,6 +327,9 @@ class AskPanelState extends State<AskPanel> {
   /// all there.
   late bool _readsAnswer = widget.readsAnswer;
 
+  /// The voice said that the answer to it didn't come.
+  bool _toldFailure = false;
+
   late bool _editing = widget.startEditing;
 
   /// Typed text that isn't saved.
@@ -375,12 +378,53 @@ class AskPanelState extends State<AskPanel> {
   void _readAnswer() {
     if (!_readsAnswer || _busy) return;
     final answer = _answerThere;
-    if (answer == null) return;
+    if (answer == null) return _tellFailure();
     _readsAnswer = false;
     final voice = AnswerVoice.find(context);
     if (voice == null || !voice.isOn || voice.isGoing || _speaks) return;
     final text = _spoken(answer.text);
     if (text.isNotEmpty) unawaited(voice.readAside(answer.id, text));
+  }
+
+  /// The last answer that is all there, for the button that has it read:
+  /// while the next one is being written, the one before it.
+  ({Object id, String text})? get _newestAnswer {
+    final chat = _chat;
+    final entries = chat?.entries ?? const <EditorEntry>[];
+    // What it says before it uses a tool isn't the answer.
+    final done = chat != null && chat.busy
+        ? entries.sublist(
+            0,
+            entries.lastIndexWhere((entry) => entry is UserEntry) + 1,
+          )
+        : entries;
+    for (final entry in done.reversed) {
+      if (entry is AssistantEntry && entry.text.trim().isNotEmpty) {
+        return (id: entry.id, text: entry.text);
+      }
+    }
+    for (final turn in _turns.reversed) {
+      final writes = _subscription != null && identical(turn, _turns.last);
+      if (!writes && turn.answer.trim().isNotEmpty) {
+        return (id: turn, text: turn.answer);
+      }
+    }
+    return null;
+  }
+
+  /// With the app out of view nobody sees that something went wrong, so the
+  /// voice says it. Trying again still has the answer read.
+  void _tellFailure() {
+    final failed = _error != null || _chat?.entries.lastOrNull is ErrorEntry;
+    final unseen = switch (WidgetsBinding.instance.lifecycleState) {
+      AppLifecycleState.hidden || AppLifecycleState.paused => true,
+      _ => false,
+    };
+    if (!failed || !unseen || _toldFailure) return;
+    _toldFailure = true;
+    final voice = AnswerVoice.find(context);
+    if (voice == null || !voice.isOn || voice.isGoing || _speaks) return;
+    unawaited(voice.readAside(this, 'Your question could not be answered.'));
   }
 
   /// The answer to the last question. Null without one, which a retry may
@@ -446,6 +490,7 @@ class AskPanelState extends State<AskPanel> {
               if (!cancelled) _error = e;
               if (cancelled && turn.answer.isEmpty) turn.answer = '(Stopped.)';
             });
+            _readAnswer();
           },
           onDone: () {
             if (!mounted) return;
@@ -485,8 +530,17 @@ class AskPanelState extends State<AskPanel> {
     _say(text, spoken: spoken);
   }
 
+  /// Asks [question], which was spoken, after what was said so far. False
+  /// when there is nothing yet, or the model is still at work.
+  bool followUp(String question) {
+    if (_busy || _editing || !_talked) return false;
+    _say(question, spoken: true);
+    return true;
+  }
+
   void _say(String text, {bool spoken = false}) {
     _readsAnswer = spoken;
+    _toldFailure = false;
     final chat = _conversation();
     if (chat == null) {
       setState(() => _ask(text));
@@ -712,6 +766,8 @@ class AskPanelState extends State<AskPanel> {
               ),
             ),
           ),
+          if (!_editing)
+            ReadAnswerButton(answer: _newestAnswer, spoken: _spoken),
           if (widget.editor != null && !_editing)
             IconButton(
               key: const ValueKey('ask-edit'),
@@ -809,14 +865,6 @@ class AskPanelState extends State<AskPanel> {
         children.add(
           inset(AnswerText(text: turn.answer, bookId: widget.bookId)),
         );
-        if (!last || _subscription == null) {
-          children.add(
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: _readAloud(turn, turn.answer),
-            ),
-          );
-        }
       }
       if (last && _error != null) {
         children.add(inset(_failed(theme)));
@@ -844,15 +892,6 @@ class AskPanelState extends State<AskPanel> {
             ),
           ),
         );
-        if (entry is AssistantEntry &&
-            !(chat.busy && i == entries.length - 1)) {
-          (i < lastSent ? before : asked).add(
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: _readAloud(entry.id, entry.text),
-            ),
-          );
-        }
       }
     }
 
@@ -883,10 +922,6 @@ class AskPanelState extends State<AskPanel> {
       ),
     );
   }
-
-  /// The button that has the book's voice read an answer.
-  Widget _readAloud(Object id, String answer) =>
-      ReadAnswerButton(id: id, text: () => _spoken(answer));
 
   String _spoken(String answer) => spokenAnswer(
     answer,

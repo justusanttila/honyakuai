@@ -129,6 +129,9 @@ void main() {
       find.textContaining('Paragraph $paragraph of the opening');
   final listen = find.byKey(const Key('reader-listen'));
   final play = find.byKey(const Key('listening-play'));
+  final wayBack = find.byTooltip('Back to where the voice was');
+  final readAnswer = find.byTooltip('Read the answer aloud');
+  final stopAnswer = find.byTooltip('Stop reading the answer');
 
   /// Loads the voice and has it read from the page shown.
   Future<void> startReading(WidgetTester tester) async {
@@ -241,7 +244,7 @@ void main() {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
     final backend = QueueBackend(
-      [],
+      [mpa.ToolTurn(text: 'The end comes last.')],
       texts: ['The **start** (kaishi).', 'The start again.'],
     );
     await pump(
@@ -289,7 +292,7 @@ void main() {
     // Without the voice there is no button.
     await explain();
     expect(find.textContaining('kaishi'), findsOneWidget);
-    expect(find.text('Read aloud'), findsNothing);
+    expect(readAnswer, findsNothing);
     await leave();
     await tester.tapAt(const Offset(350, 450));
     await settle(tester);
@@ -298,19 +301,43 @@ void main() {
     final sentence = speech.said.single;
 
     await explain();
-    await tester.tap(find.text('Read aloud'));
+    // Beside the pencil, however long the answer is.
+    expect(
+      tester.getCenter(readAnswer).dy,
+      tester.getCenter(find.byKey(const ValueKey('ask-edit'))).dy,
+    );
+    await tester.tap(readAnswer);
     await settle(tester);
     expect(speech.said.last, 'The start again.');
-    expect(find.text('Stop'), findsOneWidget);
+    expect(stopAnswer, findsOneWidget);
     speech.speakNext();
     await settle(tester);
     expect(speech.said.last, sentence);
-    expect(find.text('Read aloud'), findsOneWidget);
+    expect(readAnswer, findsOneWidget);
 
-    // Closing the panel ends it as well.
-    await tester.tap(find.text('Read aloud'));
+    // While the next answer is written it reads the one before, and then
+    // the new one.
+    final hold = backend.hold = Completer<void>();
+    await tester.enterText(
+      find.byKey(const Key('conversation-composer-field')),
+      'And the end?',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await settle(tester);
+    expect(find.text('And the end?'), findsOneWidget);
+    await tester.tap(readAnswer);
     await settle(tester);
     expect(speech.said.last, 'The start again.');
+    await tester.tap(stopAnswer);
+    hold.complete();
+    await settle(tester);
+    expect(find.text('The end comes last.'), findsOneWidget);
+
+    // Closing the panel ends it as well.
+    await tester.tap(readAnswer);
+    await settle(tester);
+    expect(speech.said.last, 'The end comes last.');
     await leave();
     expect(find.text('Explain'), findsNothing);
     expect(speech.said.last, sentence);
@@ -607,7 +634,72 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('paused on another page, its buttons go by that page', (
+  testWidgets('its place stays marked while other pages are looked at', (
+    tester,
+  ) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+
+    /// The words marked on the page.
+    List<String> marked() => [
+      for (final element
+          in find
+              .byWidgetPredicate((w) => '${w.runtimeType}' == '_MatchMarks')
+              .evaluate())
+        if ((element.widget as dynamic).spoken case (
+          final int start,
+          final int end,
+        ))
+          tester
+              .widget<RichText>(
+                find.descendant(
+                  of: find.byWidget(element.widget),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .text
+              .toPlainText()
+              .substring(start, end),
+    ];
+    await tester.tap(listen);
+    await settle(tester);
+    await tester.tap(find.byTooltip('Next sentence'));
+    await comeAlong(tester);
+    final words = marked();
+    expect(words.single, startsWith('Paragraph 1 of'));
+    expect(wayBack, findsNothing);
+    final settings = tester.getCenter(find.byTooltip('Voice and speed'));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await comeAlong(tester);
+    expect(onPage(1), findsNothing);
+    expect(marked(), isEmpty);
+    Finder arrow(IconData icon) =>
+        find.descendant(of: wayBack, matching: find.byIcon(icon));
+    expect(arrow(Icons.arrow_back), findsOneWidget);
+    expect(tester.getCenter(find.byTooltip('Voice and speed')), settings);
+    await tester.tap(wayBack);
+    await comeAlong(tester);
+    expect(marked(), words);
+    expect(wayBack, findsNothing);
+
+    // Play on another page moves it there.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await comeAlong(tester);
+    await tester.tap(play);
+    await comeAlong(tester);
+    expect(marked().single, startsWith(speech.said.single.substring(0, 24)));
+    await tester.tap(play);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await comeAlong(tester);
+    expect(onPage(1), findsOneWidget);
+    expect(marked(), isEmpty);
+    expect(arrow(Icons.arrow_forward), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('paused on another page, its buttons go from its own place', (
     tester,
   ) async {
     final db = (await tester.runAsync(readerDatabase))!;
@@ -620,14 +712,11 @@ void main() {
     expect(onPage(1), findsNothing);
     await tester.tap(find.byTooltip('Next sentence'));
     await comeAlong(tester);
-    expect(onPage(1), findsNothing);
-    expect(find.text('Back to where the voice was'), findsNothing);
+    expect(onPage(1), findsOneWidget);
+    expect(wayBack, findsNothing);
     await tester.tap(play);
     await settle(tester);
-    expect(
-      find.textContaining(speech.said.single.substring(0, 24)),
-      findsOneWidget,
-    );
+    expect(speech.said.single, startsWith('Paragraph 1 of'));
     await unmount(tester);
   });
 
@@ -694,7 +783,7 @@ void main() {
     await speakTo(turned);
     expect(onPage(turned), findsOneWidget);
     expect(onPage(1), findsNothing);
-    expect(find.text('Back to where the voice was'), findsNothing);
+    expect(wayBack, findsNothing);
 
     // Turned back by hand, it is quiet until it is let go on, and then
     // reads from the top of the page shown.
@@ -704,11 +793,11 @@ void main() {
     expect(onPage(1), findsOneWidget);
     expect(speech.log.last, 'pause');
     expect(speech.said, isEmpty);
-    expect(find.text('Back to where the voice was'), findsOneWidget);
+    expect(wayBack, findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await settle(tester);
     expect(speech.said, ['Opening']);
-    expect(find.text('Back to where the voice was'), findsNothing);
+    expect(wayBack, findsNothing);
 
     await unmount(tester);
     expect(speech.log.last, 'close');
@@ -736,7 +825,7 @@ void main() {
     expect(onPage(1), findsNothing);
     expect(onPage(last + 1), findsOneWidget);
     expect(speech.said, hasLength(last + 1), reason: 'it did not start again');
-    expect(find.text('Back to where the voice was'), findsNothing);
+    expect(wayBack, findsNothing);
     await unmount(tester);
   });
 
@@ -753,8 +842,8 @@ void main() {
     await comeAlong(tester);
     // Nothing is read until it is let go on, and there is a way back.
     expect(speech.said, ['Opening']);
-    expect(find.text('Back to where the voice was'), findsOneWidget);
-    await tester.tap(find.text('Back to where the voice was'));
+    expect(wayBack, findsOneWidget);
+    await tester.tap(wayBack);
     await comeAlong(tester);
     expect(onPage(1), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
@@ -773,7 +862,7 @@ void main() {
       find.textContaining(speech.said.last.substring(0, 24)),
       findsOneWidget,
     );
-    expect(find.text('Back to where the voice was'), findsNothing);
+    expect(wayBack, findsNothing);
 
     // Turned back to where it was paused, it goes on mid-sentence.
     await tester.tap(find.byTooltip('Pause'));
@@ -921,7 +1010,7 @@ void main() {
       await settle(tester);
       await settle(tester);
       expect(speech.said.last, 'The narrator.');
-      expect(find.text('Stop'), findsOneWidget);
+      expect(stopAnswer, findsOneWidget);
 
       dictation.says = 'What does he do?';
       await tester.tap(find.byTooltip('Speak'));
@@ -1013,6 +1102,202 @@ void main() {
       expect(question, isNot(contains('The voice was at: "Paragraph 1 of')));
       expect(question, isNot(contains('c1.1 *')));
       await leave(tester);
+    });
+
+    group('started with three presses of the headphones', () {
+      late List<MethodCall> sent;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+      setUp(() {
+        sent = [];
+        messenger.setMockMethodCallHandler(PhonePlayer.channel, (call) async {
+          sent.add(call);
+          return null;
+        });
+      });
+      tearDown(
+        () => messenger.setMockMethodCallHandler(PhonePlayer.channel, null),
+      );
+
+      Future<void> press(
+        WidgetTester tester,
+        String button, [
+        Object? argument,
+      ]) => messenger.handlePlatformMessage(
+        PhonePlayer.channel.name,
+        PhonePlayer.channel.codec.encodeMethodCall(
+          MethodCall(button, argument),
+        ),
+        (_) {},
+      );
+
+      bool chimed() => sent.any((call) => call.method == 'chime');
+      bool shown(String what) =>
+          (sent.lastWhere((call) => call.method == 'show').arguments
+                  as Map<Object?, Object?>)[what]!
+              as bool;
+
+      void turnScreen(WidgetTester tester, {required bool on}) {
+        const states = [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ];
+        for (final state in on ? states.reversed.skip(1) : states) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        if (on) {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+        }
+      }
+
+      /// Time goes by, and only what the app builds itself is built.
+      Future<void> unseen(WidgetTester tester) async {
+        for (var i = 0; i < 12; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.binding.delayed(const Duration(milliseconds: 250));
+        }
+      }
+
+      testWidgets('it chimes once it hears, and the next one goes on with the '
+          'conversation', (tester) async {
+        backend = QueueBackend([
+          mpa.ToolTurn(text: 'The narrator.'),
+          mpa.ToolTurn(text: 'He is a hunter.'),
+        ]);
+        await read(tester);
+        await press(tester, 'pause');
+        await settle(tester);
+        expect(shown('asks'), isTrue);
+        final starting = dictation.starting = Completer<void>();
+        await press(tester, 'ask');
+        await settle(tester);
+        expect(shown('asking'), isTrue);
+        expect(chimed(), isFalse);
+        // A press too many doesn't end it before it began.
+        await press(tester, 'play');
+        starting.complete();
+        await settle(tester);
+        expect(chimed(), isTrue);
+        expect(dictation.isOn, isTrue);
+
+        await press(tester, 'play');
+        await settle(tester);
+        await settle(tester);
+        expect(dictation.isOn, isFalse);
+        expect(speech.said.last, 'The narrator.');
+        expect(shown('asking'), isFalse);
+        speech.speakNext();
+        await settle(tester);
+
+        dictation.says = 'What does he do?';
+        await press(tester, 'ask');
+        await settle(tester);
+        await press(tester, 'asked');
+        await settle(tester);
+        await settle(tester);
+        expect(speech.said.last, 'He is a hunter.');
+        expect(backend.requests.last.map((message) => message.content), [
+          anything,
+          contains('Who is that?'),
+          contains('The narrator.'),
+          contains('What does he do?'),
+        ]);
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('with the screen off it is about where the voice is, and the '
+          'answer is there on coming back', (tester) async {
+        await read(tester);
+        await press(tester, 'microphone', true);
+        addTearDown(() => press(tester, 'microphone', false));
+        turnScreen(tester, on: false);
+        while (!speech.said.last.startsWith('Paragraph 20 of')) {
+          speech.speakNext();
+          await tester.idle();
+        }
+        await press(tester, 'pause');
+        await unseen(tester);
+        await press(tester, 'ask');
+        await unseen(tester);
+        expect(dictation.isOn, isTrue);
+        expect(chimed(), isTrue);
+        await press(tester, 'play');
+        await unseen(tester);
+
+        final question = backend.requests.single.last.content;
+        // Nothing of the twentieth was heard yet.
+        expect(question, contains('The voice was at: "Paragraph 19 of'));
+        expect(question, contains('c1.19 *\n'));
+        expect(question, contains('c1.20\n'));
+        expect(speech.said.last, 'The narrator.');
+        turnScreen(tester, on: true);
+        await settle(tester);
+        expect(find.textContaining('The narrator.'), findsOneWidget);
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('with the screen off the voice says what went wrong', (
+        tester,
+      ) async {
+        backend = QueueBackend(
+          [mpa.ToolTurn(text: 'The narrator.')],
+          failures: {for (var i = 0; i < 9; i++) i: Exception('no network')},
+        );
+        await read(tester);
+        await press(tester, 'pause');
+        await settle(tester);
+        turnScreen(tester, on: false);
+        // Android didn't let the player hear.
+        await press(tester, 'ask');
+        await unseen(tester);
+        expect(dictation.isOn, isFalse);
+        expect(speech.said.last, 'To ask a question, open the app first.');
+        speech.speakNext();
+        await unseen(tester);
+
+        await press(tester, 'microphone', true);
+        addTearDown(() => press(tester, 'microphone', false));
+        dictation.says = '';
+        await press(tester, 'ask');
+        await unseen(tester);
+        await press(tester, 'play');
+        await unseen(tester);
+        expect(speech.said, contains('No words could be made out.'));
+        await press(tester, 'pause');
+        await unseen(tester);
+
+        dictation.says = 'Who is that?';
+        await press(tester, 'ask');
+        await unseen(tester);
+        await press(tester, 'play');
+        await unseen(tester);
+        expect(speech.said.last, 'Your question could not be answered.');
+        turnScreen(tester, on: true);
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 20));
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('two presses forget it', (tester) async {
+        await read(tester);
+        await press(tester, 'pause');
+        await settle(tester);
+        final said = speech.said.length;
+        await press(tester, 'ask');
+        await settle(tester);
+        await press(tester, 'previous');
+        await settle(tester);
+        expect(dictation.isOn, isFalse);
+        expect(find.byType(SelectionPanel), findsNothing);
+        expect(speech.said.length, said);
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
     });
 
     testWidgets('without a model to ask it says so before recording', (
@@ -1343,6 +1628,8 @@ void main() {
         'at': 0,
         'length': isPositive,
         'moving': true,
+        'asks': false,
+        'asking': false,
       });
       final length = shown()['length']! as int;
       expect(sent.where((call) => call.method == 'cover'), hasLength(1));
@@ -1466,7 +1753,7 @@ void main() {
       show(tester, true);
       await settle(tester);
       expect(onPage(20), findsOneWidget);
-      expect(find.text('Back to where the voice was'), findsNothing);
+      expect(wayBack, findsNothing);
       await unmount(tester);
     });
 

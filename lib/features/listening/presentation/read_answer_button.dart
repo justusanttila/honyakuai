@@ -17,37 +17,45 @@ class AnswerVoice extends InheritedNotifier<BookListening> {
       context.getInheritedWidgetOfExactType<AnswerVoice>()?.notifier;
 }
 
-/// Under an answer of the AI while the book is listened to: has the voice
-/// read it, or stops that. The book waits, and goes on afterwards.
+/// In the bar over the answers of the AI while the book is listened to: has
+/// the voice read the newest one, or stops what it reads of them. The book
+/// waits, and goes on afterwards. Its place stays the same however long the
+/// answer is, and also before there is one.
 class ReadAnswerButton extends StatelessWidget {
-  const ReadAnswerButton({super.key, required this.id, required this.text});
+  const ReadAnswerButton({
+    super.key,
+    required this.answer,
+    required this.spoken,
+  });
 
-  /// Tells this answer from the others.
-  final Object id;
+  /// The newest answer, with what tells it from the others, or null while
+  /// there is none.
+  final ({Object id, String text})? answer;
 
-  /// What the voice says.
-  final String Function() text;
+  /// What the voice says for an answer's text.
+  final String Function(String text) spoken;
 
   @override
   Widget build(BuildContext context) {
     final voice = AnswerVoice.of(context);
     if (voice == null || !voice.isOn) return const SizedBox.shrink();
-    final reads = voice.aside == id;
+    final reads = voice.aside != null;
     final loads = reads && voice.status == ListeningStatus.preparing;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        key: const ValueKey('read-answer'),
-        icon: loads
-            ? const SizedBox.square(
-                dimension: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Icon(reads ? Icons.stop : Icons.volume_up_outlined, size: 18),
-        label: Text(reads ? 'Stop' : 'Read aloud'),
-        onPressed: () =>
-            unawaited(reads ? voice.endAside() : voice.readAside(id, text())),
-      ),
+    final answer = this.answer;
+    return IconButton(
+      key: const ValueKey('read-answer'),
+      tooltip: reads ? 'Stop reading the answer' : 'Read the answer aloud',
+      icon: loads
+          ? const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(reads ? Icons.stop : Icons.volume_up_outlined),
+      onPressed: reads
+          ? () => unawaited(voice.endAside())
+          : answer == null
+          ? null
+          : () => unawaited(voice.readAside(answer.id, spoken(answer.text))),
     );
   }
 }

@@ -95,7 +95,7 @@ dependencies:
   read_aloud:
     git:
       url: https://github.com/justusanttila/read_aloud.git
-      ref: 8ba0eefc07080a513a6b7a78a4e6d338fad5dc7f
+      ref: 5a3d182bf782ea82926e540569fd284ea9816821
   # Writes down what the user says (lib/features/dictation, in beta)
   speech_input:
     git:
