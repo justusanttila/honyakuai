@@ -887,6 +887,15 @@ While a voice is tried (`tryVoice`) the book waits, paused at its sentence
 book goes on (`_remakes`). `getReady` loads the voice and waits at a sentence
 without a sound. Paused, every way to another sentence only moves where it
 waits (`_waitAt`), and the device makes that sentence meanwhile (`_makeSoon`).
+An answer of the AI in the reader's Ask panel has a Read aloud button while
+the voice is on (`ReadAnswerButton`, which finds the voice through
+`AnswerVoice` and so shows nowhere else). `BookListening.readAside` reads it
+as a sample is read, in the same voice played 6% slower and so lower
+(`VoiceOutput`), and the book goes on afterwards if it was being read.
+`spokenAnswer` makes the text: no Markdown, and the original's words by the
+reading beside them, in the passage's furigana or in the glossary, written in
+Latin letters. A word whose reading isn't known is left out.
+
 The device's voices take some hundred megabytes, so `BookListening` lets go of
 them when the voice is turned off, and once nothing was read for a minute, also
 with the app out of view; whatever is read next loads them again.

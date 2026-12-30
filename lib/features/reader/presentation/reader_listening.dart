@@ -279,6 +279,8 @@ mixin _Listening on ConsumerState<ReaderView> {
     final voice = _listening!;
     final was = _voiceWas;
     _voiceWas = voice.status;
+    final wasAside = _voiceWasAside;
+    _voiceWasAside = voice.aside != null;
     if (_hidesBars && voice.status == ListeningStatus.playing) {
       _hidesBars = false;
       _state._setChrome(false);
@@ -293,9 +295,28 @@ mixin _Listening on ConsumerState<ReaderView> {
         voice.failed ? snacks.error(message) : snacks.info(message);
       }
     }
+    // The book only waits, so nothing else tells that an answer couldn't be
+    // read.
+    if (voice.isOn && wasAside && voice.aside == null && voice.failed) {
+      final message = voice.message;
+      if (message != null && _state._onTop) {
+        Snacks.of(_state._pageAreaKey.currentContext ?? context).error(message);
+      }
+    }
     _showPlayer();
     _keepUnseen();
     setState(() {});
+  }
+
+  /// Whether the voice was reading an answer of the AI.
+  bool _voiceWasAside = false;
+
+  /// The panel with the answers goes, and the voice goes on with the book.
+  void _endAnswer() {
+    // It tells the page, which may be in the middle of changing.
+    if (_listening case final voice? when voice.aside != null) {
+      unawaited(Future.microtask(voice.endAside));
+    }
   }
 
   /// Shows the book in Android's player. A sample of a voice isn't one.

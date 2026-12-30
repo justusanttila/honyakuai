@@ -237,6 +237,87 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the voice reads an explanation while the book is listened to, '
+      'and goes on with the book', (tester) async {
+    final db = await tester.runAsync(readerDatabase);
+    addTearDown(db!.close);
+    final backend = QueueBackend(
+      [],
+      texts: ['The **start** (kaishi).', 'The start again.'],
+    );
+    await pump(
+      tester,
+      db,
+      extra: [
+        aiServiceProvider.overrideWith(
+          (ref) => AIService(
+            apiKey: 'k',
+            provider: AIProvider.openai,
+            model: 'm',
+            backend: backend,
+          ),
+        ),
+      ],
+    );
+    tester.view.physicalSize = const Size(700, 900);
+    await settle(tester);
+
+    Future<void> explain() async {
+      final found = find.byWidgetPredicate(
+        (w) =>
+            w is RichText && w.text.toPlainText().startsWith('Paragraph 3 of'),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(found);
+      final caret = paragraph.getOffsetForCaret(
+        TextPosition(
+          offset: paragraph.text.toPlainText().indexOf('opening') + 3,
+        ),
+        Rect.zero,
+      );
+      await tester.longPressAt(
+        paragraph.localToGlobal(caret + const Offset(0, 6)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Explain'));
+      await settle(tester);
+    }
+
+    Future<void> leave() async {
+      await tester.tapAt(const Offset(350, 60));
+      await settle(tester);
+    }
+
+    // Without the voice there is no button.
+    await explain();
+    expect(find.textContaining('kaishi'), findsOneWidget);
+    expect(find.text('Read aloud'), findsNothing);
+    await leave();
+    await tester.tapAt(const Offset(350, 450));
+    await settle(tester);
+    await startReading(tester);
+    await settle(tester);
+    final sentence = speech.said.single;
+
+    await explain();
+    await tester.tap(find.text('Read aloud'));
+    await settle(tester);
+    expect(speech.said.last, 'The start again.');
+    expect(find.text('Stop'), findsOneWidget);
+    speech.speakNext();
+    await settle(tester);
+    expect(speech.said.last, sentence);
+    expect(find.text('Read aloud'), findsOneWidget);
+
+    // Closing the panel ends it as well.
+    await tester.tap(find.text('Read aloud'));
+    await settle(tester);
+    expect(speech.said.last, 'The start again.');
+    await leave();
+    expect(find.text('Explain'), findsNothing);
+    expect(speech.said.last, sentence);
+    await unmount(tester);
+  });
+
   testWidgets('a selected word is written out as it sounds, for its series', (
     tester,
   ) async {

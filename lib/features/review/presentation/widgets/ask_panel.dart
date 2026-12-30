@@ -18,6 +18,8 @@ import '../../../ai/domain/services/ai_service.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../../ai/presentation/keep_end_scroll_controller.dart';
+import '../../../listening/domain/spoken_answer.dart';
+import '../../../listening/presentation/read_answer_button.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../reader/domain/original_text.dart';
 import '../../../translation/domain/session/translation_context_settings.dart';
@@ -739,6 +741,14 @@ class AskPanelState extends State<AskPanel> {
         children.add(
           inset(AnswerText(text: turn.answer, bookId: widget.bookId)),
         );
+        if (!last || _subscription == null) {
+          children.add(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: _readAloud(turn, turn.answer),
+            ),
+          );
+        }
       }
       if (last && _error != null) {
         children.add(inset(_failed(theme)));
@@ -766,6 +776,15 @@ class AskPanelState extends State<AskPanel> {
             ),
           ),
         );
+        if (entry is AssistantEntry &&
+            !(chat.busy && i == entries.length - 1)) {
+          (i < lastSent ? before : asked).add(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: _readAloud(entry.id, entry.text),
+            ),
+          );
+        }
       }
     }
 
@@ -796,6 +815,32 @@ class AskPanelState extends State<AskPanel> {
       ),
     );
   }
+
+  /// The button that has the book's voice read an answer.
+  Widget _readAloud(Object id, String answer) => ReadAnswerButton(
+    id: id,
+    text: () => spokenAnswer(
+      answer,
+      readings: _readings,
+      language: widget.passage.languages.source.name,
+    ),
+  );
+
+  /// How words of the passage are read, as far as the book or its glossary
+  /// says.
+  late final Map<String, String> _readings = {
+    for (final entry in widget.passage.glossary)
+      if (entry.reading?.trim() case final reading? when reading.isNotEmpty)
+        entry.term: reading,
+    ...readingsIn([
+      for (final paragraph in [
+        ...widget.passage.before,
+        ...widget.passage.target,
+        ...widget.passage.after,
+      ])
+        paragraph.annotatedSource,
+    ]),
+  };
 
   Widget _failed(ThemeData theme) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),

@@ -27,6 +27,7 @@ import '../../listening/presentation/listening_bar.dart';
 import '../../listening/presentation/listening_sheet.dart';
 import '../../listening/presentation/movable_bar.dart';
 import '../../listening/presentation/pronunciation_dialog.dart';
+import '../../listening/presentation/read_answer_button.dart';
 import '../../books/data/book_image_store.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/selected_place.dart';
@@ -1343,6 +1344,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   }
 
   void _dropPicked() {
+    _endAnswer();
     _picked = null;
     _pickedRanges = const [];
     _held = false;
@@ -1442,6 +1444,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// The panel starts to slide away: the page comes down with it, and takes
   /// taps again at once.
   void _panelLeaves() {
+    _endAnswer();
     // The menu by the words doesn't move along.
     ContextMenuController.removeAny();
     setState(() {
@@ -2297,24 +2300,27 @@ class _ReaderViewState extends ConsumerState<ReaderView>
               },
               child: Theme(
                 data: colors.panelTheme,
-                child: SelectionPanel(
-                  key: _panelKey,
-                  boxKey: _panelBoxKey,
-                  bookId: widget.bookId,
-                  selection: picked,
-                  focusNode: _panelFocus,
-                  onHold: () => setState(_holdSelection),
-                  onExpanded: _panelGrew,
-                  onScrollPage: _scrollPage,
-                  onPageLetGo: _letPageGo,
-                  onClosing: _panelLeaves,
-                  onClosed: _panelClosed,
-                  onTranslate: _translateSelection,
-                  onReview: _openInReview,
-                  openAssistant: () => BookRoutes.openWork(
-                    context,
-                    widget.bookId,
-                    tab: assistantTabIndex,
+                child: AnswerVoice(
+                  notifier: _listening,
+                  child: SelectionPanel(
+                    key: _panelKey,
+                    boxKey: _panelBoxKey,
+                    bookId: widget.bookId,
+                    selection: picked,
+                    focusNode: _panelFocus,
+                    onHold: () => setState(_holdSelection),
+                    onExpanded: _panelGrew,
+                    onScrollPage: _scrollPage,
+                    onPageLetGo: _letPageGo,
+                    onClosing: _panelLeaves,
+                    onClosed: _panelClosed,
+                    onTranslate: _translateSelection,
+                    onReview: _openInReview,
+                    openAssistant: () => BookRoutes.openWork(
+                      context,
+                      widget.bookId,
+                      tab: assistantTabIndex,
+                    ),
                   ),
                 ),
               ),
