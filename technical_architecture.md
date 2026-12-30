@@ -878,7 +878,12 @@ told the language: left to find out, Whisper takes an accent for another
 language and writes down a translation. Only once the model or the key is there
 (`canDictateProvider`) do the microphones show: `WithDictation` gives one to the text fields that take
 sentences, and `ChatComposerStyle.actionFor` to the chats' fields. The text
-comes in at the cursor and is never sent by itself. The app has one
+comes in at the cursor and is never sent by itself. With the model on the
+device it is there while the user speaks: at each pause the whole recording is
+written down again (`Dictation.draft`), and the field's words are replaced
+until the end; typing in them ends the speaking. A service hears the recording
+once, at the end. `VoiceWaveform` shows that the voice is heard, in the field
+and over the voice's bar (`DictationChip`). The app has one
 `Dictation` (`dictationProvider`), so a second field takes over from the
 first, and it lets go of the model after a minute.
 It listens with the headset's microphone when one is on, also over Bluetooth,

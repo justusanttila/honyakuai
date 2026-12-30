@@ -14,6 +14,7 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/dictation/dictation_providers.dart';
+import 'package:honyakuai/features/dictation/presentation/voice_waveform.dart';
 import 'package:honyakuai/features/listening/data/phone_player.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
 import 'package:honyakuai/features/listening/presentation/listening_bar.dart';
@@ -1335,9 +1336,14 @@ void main() {
         await settle(tester);
 
         dictation.says = 'What does he do?';
+        dictation.writesAlong = true;
         await tester.tap(find.byTooltip('Speak'));
         await settle(tester);
         expect(shown('asking'), isTrue);
+        // Words that are in the field already count as spoken.
+        dictation.sayAlong('What does he do?');
+        await settle(tester);
+        expect(find.text('What does he do?'), findsOneWidget);
         await press(tester, 'play');
         await settle(tester);
         await settle(tester);
@@ -1372,6 +1378,33 @@ void main() {
         expect(speech.said.length, said);
         await leave(tester);
       }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    });
+
+    testWidgets('the words of a question are over the bar as they are spoken', (
+      tester,
+    ) async {
+      dictation.writesAlong = true;
+      await read(tester);
+      await tester.tap(ask);
+      await settle(tester);
+      expect(find.text('Ask your question, then tap again'), findsOneWidget);
+      expect(find.byType(VoiceWaveform), findsOneWidget);
+      dictation.sayAlong('Who is');
+      await settle(tester);
+      expect(find.text('Who is'), findsOneWidget);
+      dictation.sayAlong('Who is that ${'very ' * 80}old man?');
+      await settle(tester);
+      // Of a long one the end is seen.
+      final chip = tester.getRect(find.byType(DictationChip));
+      final words = tester.getRect(find.textContaining('old man?'));
+      expect(words.height, greaterThan(chip.height));
+      expect(words.bottom, lessThan(chip.bottom));
+      await tester.tap(ask);
+      await settle(tester);
+      expect(find.byType(VoiceWaveform), findsNothing);
+      expect(backend.requests, hasLength(1));
+      await tester.pump(const Duration(seconds: 10));
+      await leave(tester);
     });
 
     testWidgets('without a model to ask it says so before recording', (

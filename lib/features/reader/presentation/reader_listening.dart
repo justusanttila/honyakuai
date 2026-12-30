@@ -238,6 +238,9 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
       _momentSoon?.cancel();
       _momentSoon = Timer(const Duration(milliseconds: 600), _sayMoment);
     }
+    if (_dictation!.status == DictationStatus.starting) {
+      _questionBefore = _state._panelKey.currentState?.question;
+    }
     if (_dictation!.isIdle) _sendSpoken();
     if (!_dictation!.isIdle && (_listening?.isGoing ?? false)) {
       _listening!.pause();
@@ -258,8 +261,12 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
     unawaited(voice.readAside(#moment, 'Just a moment.', givesWay: true));
   }
 
-  /// What was in the panel's field when a press of the headphones ended what
-  /// is spoken into it.
+  /// What was in the panel's field before something was spoken into a field.
+  /// The words come into it while they are spoken.
+  String? _questionBefore;
+
+  /// The panel whose question is sent once it is there, as a press of the
+  /// headphones ended it, and what was in its field before.
   ({SelectionPanelState panel, String before})? _sendsFrom;
 
   /// A press of the headphones while something is spoken into a field ends it.
@@ -267,7 +274,7 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
   void _endField() {
     if (_dictation!.status != DictationStatus.recording) return;
     final panel = _state._panelKey.currentState;
-    final before = panel?.question;
+    final before = _questionBefore;
     _sendsFrom = panel == null || before == null
         ? null
         : (panel: panel, before: before);
@@ -1032,14 +1039,7 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
 
   /// What is said over the voice's bar, if anything.
   Widget? _voiceChip(ReaderColors colors) => _asksAloud
-      ? ListeningChip(
-          colors: colors,
-          text: switch (_dictation!.status) {
-            DictationStatus.starting => 'Starting the microphone…',
-            DictationStatus.writing => 'Writing it down…',
-            _ => 'Ask your question, then tap again',
-          },
-        )
+      ? DictationChip(dictation: _dictation!, colors: colors)
       : _listening!.isLoading
       ? ShownLate(
           child: ListeningChip(colors: colors, text: 'Loading the voice…'),

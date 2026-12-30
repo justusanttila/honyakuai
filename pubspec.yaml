@@ -100,7 +100,7 @@ dependencies:
   speech_input:
     git:
       url: https://github.com/justusanttila/speech_input.git
-      ref: 3347130f46bc303e5886ff3efce7ccff7674d33c
+      ref: 0845825921d2ac5a6a5b509bc4dd545cf3426ae0
   # Keeps the screen on while listening
   wakelock_plus: ^1.8.0
   package_info_plus: ^10.2.2
