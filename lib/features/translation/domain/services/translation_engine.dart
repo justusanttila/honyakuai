@@ -4,7 +4,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:json_repair_flutter/json_repair_flutter.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
-import 'package:tiktoken/tiktoken.dart';
 
 import '../../../../core/language/language_profile.dart';
 import '../../../../core/language/language_text.dart';
@@ -30,6 +29,7 @@ import 'translation_tools.dart';
 import '../request/translation_request.dart';
 import '../session/batch_sizing.dart';
 import '../session/context_pruning.dart';
+import '../session/context_usage.dart';
 
 part 'translation_engine_markdown_part.dart';
 part 'translation_engine_metadata_part.dart';
@@ -79,8 +79,6 @@ class MetadataTranslationException implements Exception {
 }
 
 class TranslationEngine {
-  static final Map<String, Tiktoken> _tokenEncoderCache = {};
-
   static final RegExp _rubyRtRegex = RegExp(
     r'<rt[^>]*>[\s\S]*?<\/rt>',
     caseSensitive: false,
@@ -351,9 +349,6 @@ class TranslationEngine {
         markdown.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
       );
 
-  static int countTokens(String text, {String model = ''}) =>
-      _countTokens(text, model: model);
-
   /// Runs the checks on stored paragraphs, for example after an edit.
   static List<TranslationIssue> checkParagraphs(
     List<ChapterParagraph> paragraphs, {
@@ -367,30 +362,4 @@ class TranslationEngine {
       fullGlossary: glossary,
     ),
   );
-
-  static int _countTokens(String text, {String model = ''}) {
-    if (text.isEmpty) return 0;
-
-    final key = model.trim().toLowerCase().isEmpty
-        ? '__default__'
-        : model.trim().toLowerCase();
-
-    final encoder = _tokenEncoderCache.putIfAbsent(key, () {
-      if (model.trim().isNotEmpty) {
-        try {
-          return encodingForModel(model.trim());
-        } catch (e) {
-          // tiktoken only knows OpenAI's models; every other model is
-          // counted with cl100k_base, which is close enough for estimates.
-          AppLogger().d(
-            'No tokenizer for "$model"; counting with cl100k_base',
-            error: e,
-          );
-        }
-      }
-      return getEncoding('cl100k_base');
-    });
-
-    return encoder.encodeOrdinary(text).length;
-  }
 }

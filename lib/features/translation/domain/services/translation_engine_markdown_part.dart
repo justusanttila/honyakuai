@@ -188,7 +188,6 @@ Future<_Reply> _requestTranslation({
       '${retryNote == null ? '' : '\n\n$retryNote'}'
       '${surroundings == null ? '' : '\n\n$surroundingsHeader\n$surroundings'}'
       '${questions.isEmpty ? '' : '\n\n$questions'}';
-  final model = aiService.model;
   // The answer gets what the context length leaves after the prompt.
   final budget = BatchSizing.outputBudget(
     sourceChars: input.length,
@@ -215,8 +214,7 @@ Future<_Reply> _requestTranslation({
     );
     final userPrompt = '$ask$note\n\n$input';
     final estimatedInput =
-        TranslationEngine._countTokens(systemPrompt, model: model) +
-        TranslationEngine._countTokens(userPrompt, model: model);
+        countTextTokens(systemPrompt) + countTextTokens(userPrompt);
     try {
       final turn = await aiService.runToolTurn(
         messages: [
@@ -233,9 +231,8 @@ Future<_Reply> _requestTranslation({
       final input = turn.inputTokens ?? estimatedInput;
       final output =
           turn.outputTokens ??
-          TranslationEngine._countTokens(
+          countTextTokens(
             call == null ? turn.text : jsonEncode(call.arguments),
-            model: model,
           );
       if (call != null) {
         AppLogger().d(
@@ -299,9 +296,8 @@ Future<_Reply> _requestTranslation({
   final response = buffer.toString();
   AppLogger().d('COMPLETE AI MARKDOWN RESPONSE: $response');
   final inputTokens =
-      TranslationEngine._countTokens(systemPrompt, model: model) +
-      TranslationEngine._countTokens(userPrompt, model: model);
-  final outputTokens = TranslationEngine._countTokens(response, model: model);
+      countTextTokens(systemPrompt) + countTextTokens(userPrompt);
+  final outputTokens = countTextTokens(response);
   final object = _extractBestMarkdownResponseObject(
     response.replaceAll(RegExp(thinkTagPattern, multiLine: true), ''),
   );

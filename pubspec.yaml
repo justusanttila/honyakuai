@@ -48,7 +48,6 @@ dependencies:
   xml: ^6.6.1
   async: ^2.13.1
   crypto: ^3.0.8
-  tiktoken: 1.0.3
 
   # The shared packages below are pinned to a commit, so a push to one of
   # them can't change a build of this app. CI and the builds check out each
