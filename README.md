@@ -42,8 +42,9 @@ encrypted on your device before they are uploaded.
 
 ## Building it yourself
 
-HonyakuAI uses a few shared packages whose repositories are still private,
-so it can't be built from this repository alone yet. With access to them:
+You need the Flutter SDK (stable channel) and the tools of the platform you
+build for. The shared packages it uses are fetched from their own
+repositories by `flutter pub get`.
 
 ```bash
 flutter pub get

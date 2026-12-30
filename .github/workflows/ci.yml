@@ -24,7 +24,9 @@ jobs:
       - name: Set up
         uses: ./honyakuai/.github/actions/setup
         with:
-          packages-token: ${{ secrets.PACKAGES_TOKEN }}
+          # A pull request from a fork gets no secrets. The run's own token
+          # reads the packages too, as their repositories are public.
+          packages-token: ${{ secrets.PACKAGES_TOKEN || github.token }}
 
       # Before the first test can run, flutter test builds the native
       # libraries of sqlite3 and nativeapi (GTK included), which takes about

@@ -12,9 +12,11 @@ it.
 
 ## Building
 
-Honyaku AI needs these packages checked out beside it, in `../packages/`:
-`multi_provider_ai`, `conversation_ui`, `drift_row_sync`, `encrypted_sync`,
-`anttila_updater`, `account_databases` and `read_aloud`. [technical_architecture.md](technical_architecture.md)
+The shared packages (`multi_provider_ai`, `conversation_ui`,
+`drift_row_sync`, `encrypted_sync`, `anttila_updater`, `account_databases`
+and `read_aloud`) come from their own repositories, each at the commit
+`pubspec.yaml` pins. To change one together with the app, check it out and
+point a `pubspec_overrides.yaml` at it. [technical_architecture.md](technical_architecture.md)
 describes how it is built.
 
 ```sh
