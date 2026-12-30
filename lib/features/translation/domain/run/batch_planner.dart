@@ -54,6 +54,10 @@ class BatchPlanner {
             ),
         ],
         answerTokens: parts.fold(0, (sum, part) => sum + _size(part)),
+        paragraphs: parts.fold(
+          0,
+          (sum, part) => sum + part.where((unit) => !unit.isPicture).length,
+        ),
       ),
     );
     void closeShared() {

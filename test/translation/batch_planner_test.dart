@@ -49,6 +49,17 @@ void main() {
     expect(batches.first.chapterIndices, {0, 1});
   });
 
+  test('a batch counts its paragraphs, joined lines as one and pictures as '
+      'none', () {
+    final batch = BatchPlanner(
+      measure,
+    ).plan(chapter(0, 6, joined: {2}, pictures: {4}, translated: {5})).single;
+    expect(batch.paragraphs, 3);
+    expect(batch.withNumber(7).paragraphs, 3);
+    expect(batch.only({0, 3}).paragraphs, 2);
+    expect(const TranslationBatch.bookDetails(number: 0).paragraphs, 0);
+  });
+
   test('each chapter of a web novel is a batch of its own', () {
     final batches = BatchPlanner(
       measure,

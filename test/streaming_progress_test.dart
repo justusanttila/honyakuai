@@ -3,169 +3,133 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:honyakuai/features/translation/domain/services/streaming_progress.dart';
 
-int count(String json, {int pieceSize = 1}) {
-  final counter = TranslatedTextCounter();
+Set<int> finished(String json, {int pieceSize = 1}) {
+  final counter = TranslatedParagraphCounter();
   for (var i = 0; i < json.length; i += pieceSize) {
     final end = i + pieceSize > json.length ? json.length : i + pieceSize;
     counter.add(json.substring(i, end));
   }
-  return counter.characters;
+  return counter.finished;
 }
 
 void main() {
-  group('TranslatedTextCounter', () {
-    test('counts page text, not glossary entries', () {
+  group('TranslatedParagraphCounter', () {
+    test('a paragraph is finished when the next number comes', () {
+      final counter = TranslatedParagraphCounter()
+        ..add('{"pages": {"p0": "⟦1⟧ He drew');
+      expect(counter.finished, isEmpty);
+      counter.add(r' his sword.\n⟦2');
+      expect(counter.finished, isEmpty);
+      counter.add('⟧ Night');
+      expect(counter.finished, {1});
+      counter.add(' fell."');
+      expect(counter.finished, {1, 2});
+      counter.add(', "p1": "⟦3⟧ Dawn."}, "glossary_entries": []}');
+      expect(counter.finished, {1, 2, 3});
+    });
+
+    test('counts the pages in pieces of any size, not the glossary', () {
       final json = jsonEncode({
-        'pages': {'p0': 'He drew his sword.', 'p1': 'Night fell.'},
         'glossary_entries': [
-          {'term': '刃更', 'preferred_en': 'Basara', 'notes': 'male'},
+          {'term': '⟦8⟧', 'preferred_en': 'content', 'notes': '⟦9⟧ male'},
         ],
+        'pages': {'p0': '⟦1⟧ "One."\n⟦2⟧ [Two]', 'p1': '⟦3⟧ Three.'},
+        'summaries': {'1': '⟦7⟧ They count.'},
       });
-      final expected = 'He drew his sword.'.length + 'Night fell.'.length;
-      expect(count(json), expected);
-      expect(count(json, pieceSize: 7), expected);
-      expect(count(json, pieceSize: json.length), expected);
+      for (final size in [1, 7, json.length]) {
+        expect(finished(json, pieceSize: size), {1, 2, 3}, reason: '$size');
+      }
     });
 
-    test('glossary first still does not count', () {
-      const json =
-          '{"glossary_entries": [{"term": "a", "preferred_en": "content", '
-          '"notes": null}], "content": "Hello."}';
-      expect(count(json), 'Hello.'.length);
+    test('joined paragraphs count each', () {
+      expect(finished(r'{"content": "⟦1+2⟧ One.\n⟦3⟧ Two."}'), {1, 2, 3});
     });
 
-    test('escapes count as one character', () {
-      final json = jsonEncode({
-        'content': '"Hi," she said.\nThen\tleft é \\ end',
-        'glossary_entries': [],
-      });
-      expect(count(json), '"Hi," she said.\nThen\tleft é \\ end'.length);
-      expect(count(r'{"content": "café"}'), 4);
-    });
-
-    test('metadata does not count', () {
-      final json = jsonEncode({
-        'title': 'The Long Night',
-        'author': 'Someone',
-        'chapter_titles': {'1': 'Start'},
-      });
-      expect(count(json), 0);
-    });
-
-    test('text before the JSON does not count', () {
-      const reply =
-          'Here it is: "quoted" ```json\n{"pages": {"p0": "Yes."}}\n```';
-      expect(count(reply), 4);
-    });
-  });
-
-  group('BatchProgressEstimator', () {
-    test('compares tokens written with tokens expected', () {
-      // English: 0.23 tokens per character.
-      final estimator = BatchProgressEstimator();
-      expect(estimator.share(1000, 0), 0);
-      // 2174 characters are about 500 tokens of the 1000 expected.
-      expect(estimator.share(1000, 2174), closeTo(0.5, 0.001));
-      expect(estimator.share(1000, 100000), BatchProgressEstimator.cap);
-      expect(estimator.share(0, 500), 0);
-    });
-
-    test('uses the target language\'s tokens per character', () {
-      final estimator = BatchProgressEstimator(tokensPerCharacter: 1.2);
-      expect(estimator.share(1200, 500), closeTo(0.5, 1e-9));
-    });
-
-    test('learns from finished batches how far off the estimate is', () {
-      final estimator = BatchProgressEstimator(tokensPerCharacter: 1)
-        ..record(1000, 1100)
-        ..record(1000, 1300);
-      expect(estimator.ratio, closeTo(1.2, 1e-9));
-      expect(estimator.share(1000, 600), closeTo(0.5, 1e-9));
-      // A batch without a streamed answer teaches nothing.
-      estimator.record(1000, 0);
-      expect(estimator.ratio, closeTo(1.2, 1e-9));
-    });
-
-    test('moves by time once a batch has shown how long one takes', () {
-      final estimator = BatchProgressEstimator();
-      // Nothing to go by before the first batch finishes.
-      expect(estimator.timeShare(1000, const Duration(seconds: 30)), 0);
-
-      estimator.recordDuration(1000, const Duration(seconds: 60));
-      expect(estimator.knowsDuration, isTrue);
+    test('reads markers written as escapes or in brackets', () {
       expect(
-        estimator.timeShare(2000, const Duration(seconds: 30)),
-        closeTo(0.25, 1e-9),
+        finished(r'{"pages": {"p0": "\u27e61\u27e7 Caf\u00e9.\n[[2]] Tea."}}'),
+        {1, 2},
+      );
+    });
+
+    test('a page written twice counts once', () {
+      expect(finished(r'{"content": "⟦1⟧ A.\n⟦2⟧ B.\n⟦1⟧ A.\n⟦2⟧ B."}'), {
+        1,
+        2,
+      });
+    });
+
+    test('without numbers each line is a paragraph', () {
+      expect(finished(r'{"pages": {"p0": "One.\n\nTwo.", "p1": "Three."}}'), {
+        1,
+        2,
+        3,
+      });
+      // A remark before the first number is none.
+      expect(finished(r'{"content": "Here:\nNow:\n⟦5⟧ One."}'), {5});
+    });
+
+    test('titles and text before the JSON do not count', () {
+      expect(
+        finished('{"title": "⟦1⟧ Night", "titles": {"1": "Start"}}'),
+        isEmpty,
       );
       expect(
-        estimator.timeShare(1000, const Duration(minutes: 10)),
-        BatchProgressEstimator.cap,
+        finished('Here: "⟦4⟧" ```json\n{"pages": {"p0": "⟦1⟧ Yes."}}\n```'),
+        {1},
       );
     });
   });
 
-  group('while the model thinks', () {
-    test('the bar creeps in the first batch, and leaves room for the text', () {
-      final estimator = BatchProgressEstimator();
-      final early = estimator.waitingShare(1000, const Duration(seconds: 5));
-      final later = estimator.waitingShare(1000, const Duration(seconds: 60));
-      expect(early, greaterThan(0.01));
-      expect(later, greaterThan(early));
+  group('BatchTimeEstimator', () {
+    const minute = Duration(minutes: 1);
+
+    test('moves the bar by time for a provider that sends all at once', () {
+      final estimator = BatchTimeEstimator();
+      expect(estimator.share(40, minute), 0);
+
+      estimator.record(40, minute);
+      expect(estimator.share(80, const Duration(seconds: 30)), 0.25);
       expect(
-        estimator.waitingShare(1000, const Duration(hours: 1)),
-        lessThanOrEqualTo(BatchProgressEstimator.waitingCap),
+        estimator.share(40, const Duration(minutes: 9)),
+        BatchTimeEstimator.cap,
       );
     });
 
-    test('text moves it on from where it stood, from the first piece', () {
-      final estimator = BatchProgressEstimator();
-      expect(estimator.shareAfterWaiting(0.25, 0.01), greaterThan(0.25));
-      expect(
-        estimator.shareAfterWaiting(0.25, 0.5),
-        lessThan(estimator.shareAfterWaiting(0.25, 0.6)),
-      );
-      expect(
-        estimator.shareAfterWaiting(0.25, BatchProgressEstimator.cap),
-        closeTo(BatchProgressEstimator.cap, 1e-9),
-      );
-    });
-
-    test('a provider that does not stream goes by time alone', () {
-      final estimator = BatchProgressEstimator()
-        ..recordDuration(1000, const Duration(seconds: 60))
-        ..streams = false;
-      expect(
-        estimator.waitingShare(1000, const Duration(seconds: 45)),
-        closeTo(0.75, 1e-9),
-      );
+    test('leaves the bar to the paragraphs where they stream', () {
+      final estimator = BatchTimeEstimator()
+        ..record(40, minute, arriving: const Duration(seconds: 20));
+      expect(estimator.share(40, minute), 0);
+      // A short batch comes at once from any provider.
+      estimator.record(2, minute);
+      expect(estimator.share(40, minute), 0);
     });
   });
 
   group('RunProgress', () {
-    test('weighs each batch by the tokens it is expected to take', () {
-      final progress = RunProgress({3: 1000, 4: 3000, 5: 1000});
+    test('is the paragraphs written of all the run\'s', () {
+      final progress = RunProgress({3: 10, 4: 30, 5: 10});
       expect(progress.percent(0), 0);
 
       progress.running = 3;
-      expect(progress.expected, 1000);
+      expect(progress.expected, 10);
       expect(progress.percent(0.5), closeTo(10, 1e-9));
 
       progress
         ..done.add(3)
         ..running = 4;
       expect(progress.percent(0), closeTo(20, 1e-9));
-      // Halfway through the long batch is much further than halfway
-      // through a short one.
       expect(progress.percent(0.5), closeTo(50, 1e-9));
 
-      progress
-        ..done.add(4)
-        ..done.add(5);
+      progress.done.add(4);
+      progress.running = 5;
+      expect(progress.percent(1), 100);
+      progress.done.add(5);
       expect(progress.percent(0), 100);
     });
 
     test('never goes back', () {
-      final progress = RunProgress({0: 100, 1: 100})..running = 0;
+      final progress = RunProgress({0: 10, 1: 10})..running = 0;
       expect(progress.percent(0.8), closeTo(40, 1e-9));
       expect(progress.percent(0.1), closeTo(40, 1e-9));
       progress.done.add(0);
@@ -173,13 +137,15 @@ void main() {
       expect(progress.percent(0), 50);
     });
 
-    test('the book details count as an average batch', () {
-      final progress = RunProgress({0: 0, 1: 1000, 2: 3000})..running = 0;
-      expect(progress.expected, 2000);
+    test('titles count only in a run of nothing else', () {
+      final progress = RunProgress({0: 0, 1: 10, 2: 30})..running = 0;
       progress.done.addAll([0, 1]);
-      expect(progress.percent(0), 50);
-      // A run of only the details.
-      expect(RunProgress({0: 0}).percent(0), 0);
+      expect(progress.percent(0), 25);
+
+      final titles = RunProgress({0: 0, 1: 0})..running = 0;
+      expect(titles.percent(0), 0);
+      titles.done.add(0);
+      expect(titles.percent(0), 50);
     });
   });
 }

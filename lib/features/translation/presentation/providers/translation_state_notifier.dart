@@ -19,11 +19,11 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
 
   DateTime? _lastActivityUpdate;
 
-  /// How far into the running batch its streamed translation is, learned
-  /// over the run.
-  BatchProgressEstimator _estimator = BatchProgressEstimator();
+  /// Stands in for the paragraphs with a provider that sends its answers
+  /// only once they are complete.
+  BatchTimeEstimator _estimator = BatchTimeEstimator();
 
-  /// The run's progress by the expected tokens of its batches.
+  /// The run's progress by the paragraphs of its batches.
   RunProgress _progress = RunProgress(const {});
 
   /// Answer tokens the running batch's latest attempt wrote, for the
@@ -34,27 +34,25 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   /// starts its answer again.
   double _batchShare = 0;
 
-  /// Translated characters in the latest request's answer.
-  int _requestTranslated = 0;
+  /// The running batch's paragraphs that are written. They keep their
+  /// numbers when the ones that went wrong are asked for again.
+  final Set<int> _written = {};
 
-  /// Where the bar stood in the running batch when its text began to
-  /// arrive; null while none has.
-  double? _waitedShare;
-
-  /// How many times more of the running batch's text has arrived.
-  int _translatedPieces = 0;
+  /// When the first and the latest of them came.
+  DateTime? _firstWritten;
+  DateTime? _lastWritten;
 
   /// Starts the bar's movement within [batch].
   void _beginBatchProgress(TranslationBatch batch) {
     _progress.running = batch.number;
     _batchShare = 0;
-    _requestTranslated = 0;
-    _waitedShare = null;
-    _translatedPieces = 0;
+    _written.clear();
+    _firstWritten = null;
+    _lastWritten = null;
     _batchStarted = DateTime.now();
-    // While the model thinks nothing is written, and some providers (Venice,
-    // for one) send a tool call's text only once it is complete: with no
-    // streamed piece to move the bar, a clock does.
+    // Some providers (Venice, for many of its models) send a tool call's
+    // text only once it is complete: with no paragraph to move the bar, a
+    // clock does.
     _batchClock?.cancel();
     _batchClock = Timer.periodic(const Duration(seconds: 1), (_) {
       final running =
@@ -67,7 +65,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
         _stopBatchClock();
         return;
       }
-      if (_requestTranslated == 0) _reportBatchShare();
+      if (_written.isEmpty) _reportBatchShare();
     });
   }
 
@@ -83,18 +81,20 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     _batchStarted = null;
   }
 
-  /// Teaches the estimate how long the finished batch's translation was
-  /// and how long it took.
+  /// Teaches the estimate how long the finished batch took, and whether its
+  /// paragraphs came one by one or all at the end.
   void _finishBatchProgress() {
-    _estimator.record(_progress.expected, _requestTranslated);
     final started = _batchStarted;
+    final first = _firstWritten;
     if (started != null) {
-      _estimator.recordDuration(
+      _estimator.record(
         _progress.expected,
         DateTime.now().difference(started),
+        arriving: first == null
+            ? Duration.zero
+            : _lastWritten!.difference(first),
       );
     }
-    if (_translatedPieces > 0) _estimator.streams = _translatedPieces > 2;
     _stopBatchClock();
     _batchShare = 0;
   }
@@ -105,22 +105,14 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     super.dispose();
   }
 
-  /// Moves the bar within the running batch as its translation streams in.
-  /// Batch boundaries stay where they were: the batch's share is capped
-  /// below its end ([BatchProgressEstimator.cap]).
+  /// Moves the bar within the running batch as its paragraphs come in.
   void _reportBatchShare() {
     final started = _batchStarted;
-    final share = _requestTranslated > 0
-        ? _estimator.shareAfterWaiting(
-            _waitedShare ??= _batchShare,
-            _estimator.share(_progress.expected, _requestTranslated),
-          )
-        : started == null
-        ? 0.0
-        : _estimator.waitingShare(
-            _progress.expected,
-            DateTime.now().difference(started),
-          );
+    final paragraphs = _progress.expected;
+    if (started == null || paragraphs == 0) return;
+    final share = _written.isEmpty
+        ? _estimator.share(paragraphs, DateTime.now().difference(started))
+        : min(1.0, _written.length / paragraphs);
     if (share <= _batchShare) return;
     _batchShare = share;
     final session = progressTracker.currentSession;
@@ -145,11 +137,15 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
   void _reportActivity(
     GenerationPhase phase,
     int characters,
-    int translatedCharacters,
+    Set<int> paragraphs,
   ) {
     if (!mounted) return;
-    if (translatedCharacters > _requestTranslated) _translatedPieces++;
-    _requestTranslated = translatedCharacters;
+    final before = _written.length;
+    _written.addAll(paragraphs);
+    if (_written.length > before) {
+      _lastWritten = DateTime.now();
+      _firstWritten ??= _lastWritten;
+    }
     final notifier = ref.read(generationActivityProvider.notifier);
     final current = notifier.state;
     final now = DateTime.now();
@@ -427,11 +423,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       if (_stopRequested) progressTracker.cancel();
       ref.read(translationSessionProvider.notifier).state = session;
       final measure = await _batchMeasure(bookId);
-      _estimator = BatchProgressEstimator(
-        tokensPerCharacter: BatchMeasure.tokensPerCharacter(
-          measure.languages.target.script,
-        ),
-      );
+      _estimator = BatchTimeEstimator();
 
       // Load glossary
       final glossary = <GlossaryEntry>[];
@@ -468,7 +460,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
       // Update session with correct total batches
       session.totalBatches = batches.length;
       _progress = RunProgress({
-        for (final batch in batches) batch.number: batch.answerTokens,
+        for (final batch in batches) batch.number: batch.paragraphs,
       });
       _setPending(batches);
       _before

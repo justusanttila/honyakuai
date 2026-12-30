@@ -44,12 +44,12 @@ extension AIServiceCompletion on AIService {
     }
 
     AppLogger().d('API STREAM CALL: ${provider.name} $model');
-    progress?.call(GenerationPhase.waiting, 0, 0);
+    progress?.call(GenerationPhase.waiting, 0, const {});
     var characters = 0;
     final written = StringBuffer();
     // A JSON reply (models without tool calling) carries its pages the same
     // way the tool does; plain text counts nothing.
-    final translated = TranslatedTextCounter();
+    final translated = TranslatedParagraphCounter();
     try {
       await for (final chunk in backend.generateTextStream(
         AIService._context(messages),
@@ -60,7 +60,7 @@ extension AIServiceCompletion on AIService {
         type: 'translation',
       )) {
         if (chunk.type == mpa.ChunkType.thinking) {
-          progress?.call(GenerationPhase.thinking, 0, translated.characters);
+          progress?.call(GenerationPhase.thinking, 0, translated.finished);
         } else if (chunk.type == mpa.ChunkType.text &&
             (chunk.textContent?.isNotEmpty ?? false)) {
           characters += chunk.textContent!.length;
@@ -69,7 +69,7 @@ extension AIServiceCompletion on AIService {
           progress?.call(
             GenerationPhase.writing,
             characters,
-            translated.characters,
+            translated.finished,
           );
           yield chunk.textContent!;
         }

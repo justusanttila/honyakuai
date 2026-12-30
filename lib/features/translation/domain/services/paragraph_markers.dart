@@ -29,6 +29,15 @@ abstract final class ParagraphMarkers {
 
   static bool hasMarkers(String text) => _marker.hasMatch(text);
 
+  static final RegExp _markerAtEnd = RegExp('(?:${_marker.pattern})\$');
+
+  /// The numbers of the marker [text] ends with, or null when it ends with
+  /// none.
+  static List<int>? numbersAtEnd(String text) {
+    final match = _markerAtEnd.firstMatch(text);
+    return match == null ? null : _numbers(match);
+  }
+
   /// Reads the translations in [answer], one page of it, by their markers.
   ///
   /// [asked] are the numbers the page was asked for, in order, and [known]
