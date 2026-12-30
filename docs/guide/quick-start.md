@@ -22,7 +22,7 @@ order: 1
 <p>Not sure what to read? Try <a href="#find-a-novel" data-doc-go="find-a-novel">asking the library chat</a>.</p>
 
 <h3>Step 4: Translate</h3>
-<p>Open the book and tap <strong>Translate</strong>. Choose chapters with <strong>Select all</strong> or <strong>From–to…</strong>, then start the translation. The progress bar moves as the translation streams in, and you can leave the screen and keep browsing your library while it runs.</p>
+<p>Open the book and tap <strong>Translate</strong>. Choose chapters with <strong>Select all</strong> or <strong>From–to…</strong>, then start the translation. The progress bar moves with each paragraph the AI finishes, and you can leave the screen and keep browsing your library while it runs.</p>
 
 <h3>Step 5: Read</h3>
 <p>On the book page, tap <strong>Start reading</strong> (or <strong>Continue reading</strong> later). Tap the middle of the page for the reader's bars and settings, and swipe or tap the edges to turn pages. To read on an e-reader instead, <a href="#export" data-doc-go="export">export an EPUB</a>.</p>

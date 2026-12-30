@@ -121,15 +121,10 @@ enum GenerationPhase {
 }
 
 /// Hears what a request is doing: the [phase] and, while writing, how many
-/// [characters] of the answer have arrived, and how many of those are
-/// [translatedCharacters]: page text, not glossary entries, metadata or
-/// prose around a tool call ([TranslatedTextCounter]).
+/// [characters] of the answer have arrived, and the numbers of the
+/// [paragraphs] whose translation is written ([TranslatedParagraphCounter]).
 typedef GenerationProgress =
-    void Function(
-      GenerationPhase phase,
-      int characters,
-      int translatedCharacters,
-    );
+    void Function(GenerationPhase phase, int characters, Set<int> paragraphs);
 
 /// Zone key under which a [GenerationProgress] can be set for every model
 /// request made inside that zone, so the translation code does not have to

@@ -578,17 +578,18 @@ The card above the Translate button plans the selection with the same
 and tokens a run will take without measuring any text.
 
 The run's percentage (`RunProgress`, services/streaming_progress.dart) is
-the expected tokens of the batches it is done with (translated or failed)
-plus a share of the running batch, against the expected
-tokens of all its batches; the book details count as an average batch, and
-it never goes back. The share compares the page text streamed so far
-(`TranslatedTextCounter`, turned into tokens with the target language's
-tokens per character) with the batch's estimate, corrected by what this
-run's finished batches wrote against theirs (`BatchProgressEstimator`,
-capped at 95%). While no text has arrived (the model thinks) the bar creeps
-by the clock, up to 30% of the batch, and the text then moves it over what
-is left. For providers that send tool arguments only at the end (Venice),
-it moves by elapsed time once a batch has shown how long one takes.
+the paragraphs done against all the paragraphs of the run, and it never goes
+back. A batch translated or failed counts whole. In the running one
+`TranslatedParagraphCounter` reads the `⟦n⟧` markers out of the answer as it
+streams: a paragraph is done when the next marker comes or its page ends.
+Those that went wrong are asked for again under the same numbers, so the bar
+goes on from where it stood. The book details and titles count nothing,
+unless the run has nothing else. While the model thinks the bar stands still.
+
+Some providers send a tool call only once it is complete (many of Venice's
+models), so all paragraphs come at the end. When a batch has shown that, the
+bar moves by the time the finished batches took per paragraph
+(`BatchTimeEstimator`), up to 95% of the batch.
 
 The finished run's card splits the tokens received into writing (the
 answers' tiktoken count) and thinking (what the provider counted beyond
