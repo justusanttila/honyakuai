@@ -1,65 +1,62 @@
+import 'dart:math' as math;
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/database/app_database.dart';
+import '../domain/book_details_service.dart';
 import 'book_providers.dart';
 
-/// A book's chapter counts, as [chapterCountsProvider] has them.
-typedef BookCounts = ({int stored, int translated, int read});
-
-/// How much of a book is read, for its page and the library. Read is out of
-/// the chapters there are to read: the translated ones, or the loaded ones
-/// of a book read as is.
+/// How far into a book the reader is, for its page and the library: out of
+/// every chapter of the novel, translated or loaded or not.
 class ReadProgress {
-  const ReadProgress._(this.read, this.readable, this.inAll);
+  const ReadProgress._(this.read, this.chapters);
 
-  factory ReadProgress.of(Book book, BookCounts? counts) {
-    final stored = counts?.stored ?? 0;
-    final readable = book.readAsIs ? stored : counts?.translated ?? 0;
+  /// The progress in [book], followed as it is read and its chapters come.
+  factory ReadProgress.watch(WidgetRef ref, Book book) {
+    final stored = ref.watch(
+      chapterCountsProvider.select(
+        (counts) => counts.value?[book.id]?.stored ?? 0,
+      ),
+    );
+    // A novel imported from a later chapter: the reader is past those
+    // before it.
+    final before = book.isWebNovel
+        ? ref.watch(chapterNumberOffsetProvider(book.id))
+        : 0;
+    final read = book.chaptersRead;
     // A site can take chapters down that are still loaded here.
-    final total = book.totalChapters ?? stored;
+    final chapters = math.max(book.totalChapters ?? 0, before + stored);
     return ReadProgress._(
-      counts?.read ?? 0,
-      readable,
-      total > stored ? total : stored,
+      read == null ? 0 : math.min(before + read, chapters),
+      chapters,
     );
   }
 
   final int read;
-  final int readable;
 
-  /// Every chapter the book has, loaded or not; 0 while not known.
-  final int inAll;
+  /// Every chapter the novel has; 0 while not known.
+  final int chapters;
 
-  double get share => readable == 0 ? 0 : (read / readable).clamp(0.0, 1.0);
+  double get share => chapters == 0 ? 0 : read / chapters;
 
-  /// "3 of 12 read", with how long the whole book is when there is more to
-  /// come, so a book read as far as it is translated doesn't look finished.
-  /// Null while nothing is known of its chapters.
-  String? get label {
-    if (inAll == 0) return null;
-    if (readable == 0) return '$_all, none translated yet';
-    return ['$read of $readable read', ?length].join(' · ');
-  }
-
-  /// "40 chapters in all", when that is more than there is to read.
-  String? get length => inAll > readable ? '$_all in all' : null;
-
-  String get _all => inAll == 1 ? '1 chapter' : '$inAll chapters';
+  /// "3 of 40 read"; null while nothing is known of the chapters.
+  String? get label => chapters == 0 ? null : '$read of $chapters read';
 }
 
-/// The book page's bar: how many of the chapters there are to read are
-/// read, and how long the whole book is.
-class ReadProgressCard extends StatelessWidget {
-  const ReadProgressCard({super.key, required this.progress});
+/// The book page's bar: how far into the whole novel the reader is.
+class ReadProgressCard extends ConsumerWidget {
+  const ReadProgressCard({super.key, required this.book});
 
-  final ReadProgress progress;
+  final Book book;
 
   @override
-  Widget build(BuildContext context) => _ProgressCard(
-    rows: [(name: 'Read', count: progress.read, of: progress.readable)],
-    note: progress.length,
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ReadProgress.watch(ref, book);
+    return _ProgressCard(
+      rows: [(name: 'Read', count: progress.read, of: progress.chapters)],
+    );
+  }
 }
 
 /// The Translate tab's bars: how many of the loaded chapters are
@@ -90,12 +87,9 @@ class TranslationProgressCard extends ConsumerWidget {
 
 /// A bar for each of [rows], with its count beside it.
 class _ProgressCard extends StatelessWidget {
-  const _ProgressCard({required this.rows, this.note});
+  const _ProgressCard({required this.rows});
 
   final List<({String name, int? count, int? of})> rows;
-
-  /// A line under the bars.
-  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -148,28 +142,14 @@ class _ProgressCard extends StatelessWidget {
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Table(
-              columnWidths: const {
-                0: IntrinsicColumnWidth(),
-                1: FlexColumnWidth(),
-                2: IntrinsicColumnWidth(),
-              },
-              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-              children: [for (final r in rows) row(r.name, r.count, r.of)],
-            ),
-            if (note case final note?)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 5),
-                child: Text(
-                  note,
-                  textAlign: TextAlign.end,
-                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                ),
-              ),
-          ],
+        child: Table(
+          columnWidths: const {
+            0: IntrinsicColumnWidth(),
+            1: FlexColumnWidth(),
+            2: IntrinsicColumnWidth(),
+          },
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          children: [for (final r in rows) row(r.name, r.count, r.of)],
         ),
       ),
     );

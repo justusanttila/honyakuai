@@ -158,7 +158,14 @@ void main() {
     await settle(tester);
     await tester.tap(microphone);
     await settle(tester);
-    expect(find.text('No speech was heard.'), findsOneWidget);
+    expect(find.textContaining('No words could be made out'), findsOneWidget);
+    // A microphone that is off isn't the speaker's doing.
+    speech.loudness = 0;
+    await tester.tap(microphone);
+    await settle(tester);
+    await tester.tap(microphone);
+    await settle(tester);
+    expect(find.textContaining('gave no sound'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
     await tester.pump(const Duration(minutes: 1));
   });
