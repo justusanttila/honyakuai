@@ -129,6 +129,8 @@ void main() {
       find.textContaining('Paragraph $paragraph of the opening');
   final listen = find.byKey(const Key('reader-listen'));
   final play = find.byKey(const Key('listening-play'));
+  final readAnswer = find.byTooltip('Read the answer aloud');
+  final stopAnswer = find.byTooltip('Stop reading the answer');
 
   /// Loads the voice and has it read from the page shown.
   Future<void> startReading(WidgetTester tester) async {
@@ -241,7 +243,7 @@ void main() {
     final db = await tester.runAsync(readerDatabase);
     addTearDown(db!.close);
     final backend = QueueBackend(
-      [],
+      [mpa.ToolTurn(text: 'The end comes last.')],
       texts: ['The **start** (kaishi).', 'The start again.'],
     );
     await pump(
@@ -289,7 +291,7 @@ void main() {
     // Without the voice there is no button.
     await explain();
     expect(find.textContaining('kaishi'), findsOneWidget);
-    expect(find.text('Read aloud'), findsNothing);
+    expect(readAnswer, findsNothing);
     await leave();
     await tester.tapAt(const Offset(350, 450));
     await settle(tester);
@@ -298,19 +300,43 @@ void main() {
     final sentence = speech.said.single;
 
     await explain();
-    await tester.tap(find.text('Read aloud'));
+    // Beside the pencil, however long the answer is.
+    expect(
+      tester.getCenter(readAnswer).dy,
+      tester.getCenter(find.byKey(const ValueKey('ask-edit'))).dy,
+    );
+    await tester.tap(readAnswer);
     await settle(tester);
     expect(speech.said.last, 'The start again.');
-    expect(find.text('Stop'), findsOneWidget);
+    expect(stopAnswer, findsOneWidget);
     speech.speakNext();
     await settle(tester);
     expect(speech.said.last, sentence);
-    expect(find.text('Read aloud'), findsOneWidget);
+    expect(readAnswer, findsOneWidget);
 
-    // Closing the panel ends it as well.
-    await tester.tap(find.text('Read aloud'));
+    // While the next answer is written it reads the one before, and then
+    // the new one.
+    final hold = backend.hold = Completer<void>();
+    await tester.enterText(
+      find.byKey(const Key('conversation-composer-field')),
+      'And the end?',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('conversation-composer-submit')));
+    await settle(tester);
+    expect(find.text('And the end?'), findsOneWidget);
+    await tester.tap(readAnswer);
     await settle(tester);
     expect(speech.said.last, 'The start again.');
+    await tester.tap(stopAnswer);
+    hold.complete();
+    await settle(tester);
+    expect(find.text('The end comes last.'), findsOneWidget);
+
+    // Closing the panel ends it as well.
+    await tester.tap(readAnswer);
+    await settle(tester);
+    expect(speech.said.last, 'The end comes last.');
     await leave();
     expect(find.text('Explain'), findsNothing);
     expect(speech.said.last, sentence);
