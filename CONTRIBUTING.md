@@ -19,8 +19,50 @@ describes how it is built.
 
 ```sh
 flutter pub get
-flutter run
+flutter run --dart-define-from-file=cloud.json
 ```
+
+### Android builds
+
+```bash
+flutter build apk --release --target-platform android-arm64
+```
+
+The release build is signed with `android/key.properties` (or the
+`ANDROID_*` environment variables) when there is one, and with the
+machine's debug key otherwise, in which case an APK built on another
+machine doesn't install over it.
+Picked books and glossaries are copied into the app's own storage, since
+Android gives no lasting path to the original, and exports go through the
+system's save dialog. Background work lives in
+`lib/services/background_work.dart` and can be turned off in Settings.
+
+### Builds on GitHub
+
+`Build` in the Actions tab (Run workflow) builds for Android (APK), Windows,
+Linux, macOS and iOS, and for Google Play, the App Store and the Microsoft
+Store, with a box for each and boxes to send the store builds in. Its
+channel makes a public or a beta build. The build number is
+the part after the "+" of `version:` in `pubspec.yaml`: each run raises it
+by one on `main`, pushes that, and names every file after the version and
+that number. `CI` runs analyze and a smoke set of
+tests on pull requests, and the full suite when started by hand.
+
+To build on a computer, `git pull`, raise the number by one, build, and
+commit and push the change; `flutter build` reads the number by itself.
+Without a number of its own, a computer build won't install over a GitHub
+build that has the same one.
+
+Both read `PACKAGES_TOKEN`, a token that can read the shared packages
+(`multi_provider_ai`, `conversation_ui`, `drift_row_sync`, `encrypted_sync`,
+`anttila_updater`, `account_databases` and `read_aloud`), which are checked out at the
+commits `pubspec.yaml` pins. `Build` also reads:
+
+- `ANDROID_KEYSTORE` (the .jks file, base64), `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`: the APK's signing key.
+  Without them the APK is signed with a throwaway debug key.
+- The secrets of the store builds, listed at the top of
+  `.github/workflows/build.yml`.
 
 ### Store builds
 
