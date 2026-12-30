@@ -868,11 +868,15 @@ the selection panel) runs `translatePassagesAgain` on it.
 
 **Speaking** (`lib/features/dictation`) is in beta: only builds with
 the beta feature `dictation` have it (`dictationInBuild`).
-The `speech_input` package records and writes down English speech on the
-device, with a model of 141 MB (`dictationModel`) that is downloaded in
-Settings, App & Data (`DictationFilesNotifier`), into `dictation/` in the
-app's support folder. Only once it is there (`canDictateProvider`) do the
-microphones show: `WithDictation` gives one to the text fields that take
+The `speech_input` package records, and writes it down in one of two ways,
+chosen in Settings, App & Data (`DictationSettings`, kept on the device). On
+the device, for English, with a model of 141 MB (`dictationModel`) that is
+downloaded there (`DictationFilesNotifier`), into `dictation/` in the
+app's support folder. Or OpenRouter or Venice does it (`OnlineRecognizer`),
+with the same key that translates there (`serviceKeyProvider`). It is always
+told the language: left to find out, Whisper takes an accent for another
+language and writes down a translation. Only once the model or the key is there
+(`canDictateProvider`) do the microphones show: `WithDictation` gives one to the text fields that take
 sentences, and `ChatComposerStyle.actionFor` to the chats' fields. The text
 comes in at the cursor and is never sent by itself. The app has one
 `Dictation` (`dictationProvider`), so a second field takes over from the

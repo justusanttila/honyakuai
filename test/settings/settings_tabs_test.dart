@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -8,12 +10,14 @@ import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/dictation/dictation_providers.dart';
+import 'package:honyakuai/features/dictation/domain/dictation_settings.dart';
 import 'package:honyakuai/features/settings/presentation/sampling_page.dart';
 import 'package:honyakuai/features/settings/presentation/screens/settings_screen.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:speech_input/speech_input.dart';
 
 import '../dictation/fake_dictation.dart';
 
@@ -42,6 +46,20 @@ void main() {
           databaseProvider.overrideWithValue(db),
           storeBuildProvider.overrideWithValue(storeBuild),
           ...FakeDictation().overrides(downloaded: false),
+          dictationModelsProvider.overrideWith(
+            (ref, _) async => const [
+              OnlineDictationModel(
+                id: 'maker/cheap',
+                name: 'Cheap',
+                dollarsPerHour: 0.1,
+              ),
+              OnlineDictationModel(
+                id: 'openai/whisper-large-v3',
+                name: 'Whisper',
+                dollarsPerHour: 0.36,
+              ),
+            ],
+          ),
         ],
         child: MaterialApp(
           home: Consumer(
@@ -87,6 +105,65 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Delete the speech model'));
     await tester.pump();
+    expect(find.text('Download the speech model (141 MB)'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a service writes down speech once it has a key', (tester) async {
+    addTearDown(() => betaForTesting = null);
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    betaForTesting = {'dictation'};
+    await pumpSettings(tester);
+    await tester.tap(find.byKey(const Key('settings-tab-app')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('isn’t sent anywhere'), findsOneWidget);
+    await tester.tap(find.text('Venice'));
+    await settle();
+    expect(find.textContaining('is sent to Venice'), findsOneWidget);
+    expect(find.textContaining('Download the speech'), findsNothing);
+    expect(ref.read(canDictateProvider), isFalse);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Venice API key'),
+      ' secret ',
+    );
+    await tester.tap(find.text('Save'));
+    await settle();
+    expect(
+      await ref.read(settingsServiceProvider).getApiKeyFor('venice'),
+      'secret',
+    );
+    expect(ref.read(canDictateProvider), isTrue);
+    // Whisper, though it isn't the cheapest.
+    expect(find.text('Whisper'), findsOneWidget);
+    expect(find.text(r'$0.36 for an hour of speech'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('settings-speaking-model')));
+    await settle();
+    await tester.tap(find.text('Cheap').last);
+    await settle();
+    await tester.tap(find.byKey(const Key('settings-speaking-language')));
+    await settle();
+    await tester.tap(find.text('German').last);
+    await settle();
+    final saved = DictationSettings.fromJson(
+      jsonDecode(prefs.getString(DictationSettingsNotifier.key)!)
+          as Map<String, dynamic>,
+    );
+    expect(saved.service, OnlineDictationService.venice);
+    expect(saved.model!.id, 'maker/cheap');
+    expect(saved.language, 'de');
+
+    // The device has no model yet.
+    await tester.tap(find.text('This device'));
+    await settle();
+    expect(ref.read(canDictateProvider), isFalse);
     expect(find.text('Download the speech model (141 MB)'), findsOneWidget);
     await unmount(tester);
   });

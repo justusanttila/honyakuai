@@ -30,6 +30,9 @@ Future<String?> dictate(
   } on PlatformException catch (e, st) {
     AppLogger().e('The microphone failed', error: e, stackTrace: st);
     snacks.error('The microphone could not be used: ${e.message ?? e.code}');
+  } on OnlineDictationError catch (e, st) {
+    AppLogger().e('Dictation failed', error: e, stackTrace: st);
+    snacks.error('$e');
   } catch (e, st) {
     AppLogger().e('Dictation failed', error: e, stackTrace: st);
     snacks.error('What you said could not be written down: $e');
