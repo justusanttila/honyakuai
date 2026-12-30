@@ -171,6 +171,9 @@ class _Span {
 /// wider than it is tall).
 const twoPageMinWidth = 1000.0;
 
+/// The width of the line between two pages side by side.
+const _foldWidth = 1.0;
+
 class _ReaderViewState extends ConsumerState<ReaderView>
     with SingleTickerProviderStateMixin, _Listening {
   ReaderBook? _book;
@@ -1842,7 +1845,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
                 constraints.maxWidth > constraints.maxHeight * 1.2
             ? 2
             : 1;
-        final pageWidth = constraints.maxWidth / per;
+        // The line between them takes its width from both. Measured without
+        // it, a line of text that just fits would wrap when drawn, and push
+        // the last line of the page under its bottom edge.
+        final pageWidth = (constraints.maxWidth - (per - 1) * _foldWidth) / per;
         // Long lines are tiring to read: on wide windows the text keeps
         // a book-like measure and the rest becomes margin.
         final measure = settings.fontSize * 38;
@@ -2359,7 +2365,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           if (i > 0)
             Container(
               key: const Key('reader-fold'),
-              width: 1,
+              width: _foldWidth,
               margin: EdgeInsets.symmetric(vertical: padding.top),
               color: colors.muted.withValues(alpha: 0.18),
             ),
