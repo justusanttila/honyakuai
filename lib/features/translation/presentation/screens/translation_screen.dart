@@ -13,6 +13,7 @@ import '../widgets/run_status_bar.dart';
 import '../widgets/web_novel_import_bar.dart';
 import '../widgets/work_panes.dart';
 import '../widgets/translation_queue_panel.dart';
+import '../../../books/presentation/chapter_progress.dart';
 import '../../../glossary/presentation/widgets/glossary_editor_dialog.dart';
 import '../../../settings/presentation/screens/settings_screen.dart';
 import '../../../review/presentation/review_providers.dart';
@@ -85,6 +86,13 @@ class TranslationScreen extends HookConsumerWidget {
             padding: padding,
             sliver: SliverMainAxisGroup(
               slivers: [
+                if (bookId != null && selection != null)
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                    sliver: SliverToBoxAdapter(
+                      child: TranslationProgressCard(bookId: bookId),
+                    ),
+                  ),
                 if (selection != null)
                   // The margin a Card has.
                   SliverPadding(

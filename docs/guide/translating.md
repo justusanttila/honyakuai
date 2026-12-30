@@ -5,7 +5,7 @@ icon: translate
 order: 7
 ---
 
-<p>Open a book and tap <strong>Translate</strong>. The <strong>Translate</strong> tab lists the book's chapters, 50 to a page, and opens on the page where translating left off. Translated chapters are ticked.</p>
+<p>Open a book and tap <strong>Translate</strong>. The <strong>Translate</strong> tab lists the book's chapters, 50 to a page, and opens on the page where translating left off. Translated chapters are ticked. Two bars above the list show how many of the loaded chapters are translated, and how many of the site's are loaded.</p>
 
 <h3>Choose Chapters</h3>
 <ul>

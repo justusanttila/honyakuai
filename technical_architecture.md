@@ -235,8 +235,11 @@ closed first. Opening any of them makes the book the open book
   "Edit title…" renames the book and its series together. Counts come
   from one grouped query (`ParagraphsDao`).
 - **Book page** (`BookScreen`): cover (Kakuyomu gives one), title,
-  original title, author, site and status, a bar each for the
-  chapters read, translated and loaded, each out of the next (`_ChapterProgress`), Start/Continue reading with the chapter the
+  original title, author, site and status, a bar for the
+  chapters read, out of the translated ones (`ReadProgress`, which the
+  library's rows, covers and last read card show too; the bars for
+  translated and loaded are `TranslationProgressCard`, at the top of the
+  Translate tab), Start/Continue reading with the chapter the
   reader was left at, one Translate button (opens the Translate /
   Review / Assistant screen), the whole synopsis and tags (English once translated,
   with a switch back to the Japanese), and a menu (Check
