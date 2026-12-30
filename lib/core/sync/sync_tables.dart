@@ -112,6 +112,13 @@ List<SyncedTable> honyakuSyncTables() => [
     scope: RowScope.fixed(libraryScope),
     uidFrom: "'reading/' || lower({row}.word)",
   ),
+  // The voices that come first in the lists.
+  const SyncedTable(
+    'favorite_voices',
+    columns: ['voice', 'added_at'],
+    scope: RowScope.fixed(libraryScope),
+    uidFrom: "'voice/' || {row}.voice",
+  ),
   // Shelves and what is on them belong to the library, like the series:
   // every device sees every shelf, whichever books it holds, so a shelf
   // can be the unit a device chooses to keep ("sync this shelf").

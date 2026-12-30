@@ -8,7 +8,7 @@ For what the app does and how to build it, see [README.md](README.md).
 
 - **UI**: Flutter (Material 3), on Android, iOS, Windows, macOS and Linux.
 - **State**: Riverpod (`flutter_riverpod` / `hooks_riverpod`) with Hooks.
-- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 35),
+- **Persistence**: Drift over SQLite (`AppDatabase`, schema version 36),
   SharedPreferences for settings, `flutter_secure_storage` for API keys.
 - **Model calls**: the [`multi_provider_ai`](https://github.com/justusanttila/multi_provider_ai)
   package (provider-neutral chat, streaming, tool use, prompt caching),
@@ -91,6 +91,7 @@ lib/
 | `summary_lines` | What happens in a chapter, a line on the paragraph it is about (schema 29). `outdated` marks one whose text was edited by hand since. |
 | `word_readings` | How a word the voice says wrong is said, one per word and series (schema 34): `respelling` is what the user wrote. `symbols` is left from an earlier voice and empty in new ones. Synced with the library. |
 | `common_readings` | The same for every book, one per word (schema 35). Synced with the library. |
+| `favorite_voices` | The voices that come first in the voice lists (schema 36). Synced with the library. The user's own voices aren't here: their files are on one device, and so are their stars (`ListeningSettings.favorites`). |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 | `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 

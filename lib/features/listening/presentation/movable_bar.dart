@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'listening_bar.dart';
@@ -56,13 +58,12 @@ class _MovableBarState extends State<MovableBar> {
     if (widget.place != old.place) _place = widget.place;
   }
 
-  /// The highest and the lowest the top of the voice's bar goes.
-  static ({double highest, double lowest}) _range(
-    Size size,
-    EdgeInsets padding,
-  ) {
-    final highest = padding.top + _edge;
-    final lowest = size.height - padding.bottom - _edge - ListeningBar.height;
+  /// The highest and the lowest the top of the voice's bar goes. The phone's
+  /// own bars come and go with the reader's, so they don't count here: the
+  /// voice's would move with them wherever it is.
+  static ({double highest, double lowest}) _range(Size size) {
+    const highest = _edge;
+    final lowest = size.height - _edge - ListeningBar.height;
     return (highest: highest, lowest: lowest < highest ? highest : lowest);
   }
 
@@ -72,7 +73,7 @@ class _MovableBarState extends State<MovableBar> {
   void _drag(double delta) {
     _wanted += delta;
     final box = context.findRenderObject()! as RenderBox;
-    final (:highest, :lowest) = _range(box.size, MediaQuery.paddingOf(context));
+    final (:highest, :lowest) = _range(box.size);
     if (lowest == highest) return;
     setState(
       () => _place = ((lowest - _wanted) / (lowest - highest)).clamp(0, 1),
@@ -151,10 +152,15 @@ class _BarsLayout extends MultiChildLayoutDelegate {
     final loose = BoxConstraints(maxWidth: size.width - 24);
     double left(Size child) => (size.width - child.width) / 2;
     final bar = layoutChild(_Bar.voice, loose);
-    final (:highest, :lowest) = _MovableBarState._range(size, padding);
+    final (:highest, :lowest) = _MovableBarState._range(size);
     var top = lowest - place * (lowest - highest);
-    if (top < free + _gap) top = free + _gap;
-    if (top > end - _gap - bar.height) top = end - _gap - bar.height;
+    final under = math.max(free + _gap, padding.top + _MovableBarState._edge);
+    final over = math.min(
+      end - _gap,
+      size.height - padding.bottom - _MovableBarState._edge,
+    );
+    if (top > over - bar.height) top = over - bar.height;
+    if (top < under) top = under;
     positionChild(_Bar.voice, Offset(left(bar), top));
     if (!hasChild(_Bar.chip)) return;
 

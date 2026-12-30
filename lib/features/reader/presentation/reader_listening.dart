@@ -104,8 +104,35 @@ mixin _Listening on ConsumerState<ReaderView> {
     return (await ref.read(voiceFilesProvider.notifier).look()).isReady;
   }
 
+  /// Sees the voices come in while they are downloaded.
+  ProviderSubscription<VoiceFiles>? _files;
+  bool _downloads = false;
+
+  /// Where the sheet that is open was asked to listen from, if not the page.
+  ListeningPlace? _listenFrom;
+
+  /// Once the voices are downloaded the player is there, waiting for its play
+  /// button, also when the sheet was closed meanwhile.
+  void _filesChanged(VoiceFiles? _, VoiceFiles files) {
+    if (files.isDownloading) _downloads = true;
+    if (!files.isReady || !_downloads) return;
+    _downloads = false;
+    if (!mounted || ref.read(listeningSettingsProvider).service != null) return;
+    // A book that a service was reading goes on in the new voice.
+    if (_voice.isOn) return _voice.again();
+    _turnOn();
+  }
+
+  void _turnOn() => unawaited(_listen(from: _listenFrom, plays: false));
+
   Future<void> _showListening({ListeningPlace? from}) async {
-    final start = await showModalBottomSheet<bool>(
+    _files ??= ref.listenManual(
+      voiceFilesProvider,
+      _filesChanged,
+      fireImmediately: true,
+    );
+    _listenFrom = from;
+    await showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -114,14 +141,14 @@ mixin _Listening on ConsumerState<ReaderView> {
         child: ListeningSheet(
           bookId: widget.bookId,
           listening: _voice,
+          onReady: _turnOn,
           onToggle: _toggleVoice,
           onPrevious: () => _moveVoice(_voice.previous, fromPage: true),
           onNext: () => _moveVoice(_voice.next, fromPage: true),
         ),
       ),
     );
-    if (start != true || !mounted) return;
-    await _listen(from: from);
+    _listenFrom = null;
   }
 
   Future<Pronunciations> get _pronunciations =>

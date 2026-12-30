@@ -8467,6 +8467,307 @@ class CommonReadingsCompanion extends UpdateCompanion<CommonReadingData> {
   }
 }
 
+class $FavoriteVoicesTable extends FavoriteVoices
+    with TableInfo<$FavoriteVoicesTable, FavoriteVoiceData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $FavoriteVoicesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _voiceMeta = const VerificationMeta('voice');
+  @override
+  late final GeneratedColumn<String> voice = GeneratedColumn<String>(
+    'voice',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _addedAtMeta = const VerificationMeta(
+    'addedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> addedAt = GeneratedColumn<DateTime>(
+    'added_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, voice, addedAt, uid];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'favorite_voices';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<FavoriteVoiceData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('voice')) {
+      context.handle(
+        _voiceMeta,
+        voice.isAcceptableOrUnknown(data['voice']!, _voiceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_voiceMeta);
+    }
+    if (data.containsKey('added_at')) {
+      context.handle(
+        _addedAtMeta,
+        addedAt.isAcceptableOrUnknown(data['added_at']!, _addedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_addedAtMeta);
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  FavoriteVoiceData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return FavoriteVoiceData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      voice: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}voice'],
+      )!,
+      addedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}added_at'],
+      )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
+    );
+  }
+
+  @override
+  $FavoriteVoicesTable createAlias(String alias) {
+    return $FavoriteVoicesTable(attachedDatabase, alias);
+  }
+}
+
+class FavoriteVoiceData extends DataClass
+    implements Insertable<FavoriteVoiceData> {
+  final int id;
+
+  /// The voice's id, whoever makes it.
+  final String voice;
+  final DateTime addedAt;
+
+  /// The row's id on every device, for sync (`drift_row_sync`).
+  final String? uid;
+  const FavoriteVoiceData({
+    required this.id,
+    required this.voice,
+    required this.addedAt,
+    this.uid,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['voice'] = Variable<String>(voice);
+    map['added_at'] = Variable<DateTime>(addedAt);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
+    return map;
+  }
+
+  FavoriteVoicesCompanion toCompanion(bool nullToAbsent) {
+    return FavoriteVoicesCompanion(
+      id: Value(id),
+      voice: Value(voice),
+      addedAt: Value(addedAt),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
+    );
+  }
+
+  factory FavoriteVoiceData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return FavoriteVoiceData(
+      id: serializer.fromJson<int>(json['id']),
+      voice: serializer.fromJson<String>(json['voice']),
+      addedAt: serializer.fromJson<DateTime>(json['addedAt']),
+      uid: serializer.fromJson<String?>(json['uid']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'voice': serializer.toJson<String>(voice),
+      'addedAt': serializer.toJson<DateTime>(addedAt),
+      'uid': serializer.toJson<String?>(uid),
+    };
+  }
+
+  FavoriteVoiceData copyWith({
+    int? id,
+    String? voice,
+    DateTime? addedAt,
+    Value<String?> uid = const Value.absent(),
+  }) => FavoriteVoiceData(
+    id: id ?? this.id,
+    voice: voice ?? this.voice,
+    addedAt: addedAt ?? this.addedAt,
+    uid: uid.present ? uid.value : this.uid,
+  );
+  FavoriteVoiceData copyWithCompanion(FavoriteVoicesCompanion data) {
+    return FavoriteVoiceData(
+      id: data.id.present ? data.id.value : this.id,
+      voice: data.voice.present ? data.voice.value : this.voice,
+      addedAt: data.addedAt.present ? data.addedAt.value : this.addedAt,
+      uid: data.uid.present ? data.uid.value : this.uid,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FavoriteVoiceData(')
+          ..write('id: $id, ')
+          ..write('voice: $voice, ')
+          ..write('addedAt: $addedAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, voice, addedAt, uid);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is FavoriteVoiceData &&
+          other.id == this.id &&
+          other.voice == this.voice &&
+          other.addedAt == this.addedAt &&
+          other.uid == this.uid);
+}
+
+class FavoriteVoicesCompanion extends UpdateCompanion<FavoriteVoiceData> {
+  final Value<int> id;
+  final Value<String> voice;
+  final Value<DateTime> addedAt;
+  final Value<String?> uid;
+  const FavoriteVoicesCompanion({
+    this.id = const Value.absent(),
+    this.voice = const Value.absent(),
+    this.addedAt = const Value.absent(),
+    this.uid = const Value.absent(),
+  });
+  FavoriteVoicesCompanion.insert({
+    this.id = const Value.absent(),
+    required String voice,
+    required DateTime addedAt,
+    this.uid = const Value.absent(),
+  }) : voice = Value(voice),
+       addedAt = Value(addedAt);
+  static Insertable<FavoriteVoiceData> custom({
+    Expression<int>? id,
+    Expression<String>? voice,
+    Expression<DateTime>? addedAt,
+    Expression<String>? uid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (voice != null) 'voice': voice,
+      if (addedAt != null) 'added_at': addedAt,
+      if (uid != null) 'uid': uid,
+    });
+  }
+
+  FavoriteVoicesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? voice,
+    Value<DateTime>? addedAt,
+    Value<String?>? uid,
+  }) {
+    return FavoriteVoicesCompanion(
+      id: id ?? this.id,
+      voice: voice ?? this.voice,
+      addedAt: addedAt ?? this.addedAt,
+      uid: uid ?? this.uid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (voice.present) {
+      map['voice'] = Variable<String>(voice.value);
+    }
+    if (addedAt.present) {
+      map['added_at'] = Variable<DateTime>(addedAt.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FavoriteVoicesCompanion(')
+          ..write('id: $id, ')
+          ..write('voice: $voice, ')
+          ..write('addedAt: $addedAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   _$AppDatabase.connect(DatabaseConnection c) : super.connect(c);
@@ -8491,6 +8792,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $WordReadingEntriesTable wordReadingEntries =
       $WordReadingEntriesTable(this);
   late final $CommonReadingsTable commonReadings = $CommonReadingsTable(this);
+  late final $FavoriteVoicesTable favoriteVoices = $FavoriteVoicesTable(this);
   late final Index paragraphsUntranslated = Index(
     'paragraphs_untranslated',
     'CREATE INDEX paragraphs_untranslated ON paragraphs (chapter_id, position)',
@@ -8519,6 +8821,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final WordReadingsDao wordReadingsDao = WordReadingsDao(
     this as AppDatabase,
   );
+  late final FavoriteVoicesDao favoriteVoicesDao = FavoriteVoicesDao(
+    this as AppDatabase,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -8539,6 +8844,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     shelfSeries,
     wordReadingEntries,
     commonReadings,
+    favoriteVoices,
     paragraphsUntranslated,
     paragraphNotesParagraph,
     bookmarksParagraph,
@@ -14488,6 +14794,196 @@ typedef $$CommonReadingsTableProcessedTableManager =
       CommonReadingData,
       PrefetchHooks Function()
     >;
+typedef $$FavoriteVoicesTableCreateCompanionBuilder =
+    FavoriteVoicesCompanion Function({
+      Value<int> id,
+      required String voice,
+      required DateTime addedAt,
+      Value<String?> uid,
+    });
+typedef $$FavoriteVoicesTableUpdateCompanionBuilder =
+    FavoriteVoicesCompanion Function({
+      Value<int> id,
+      Value<String> voice,
+      Value<DateTime> addedAt,
+      Value<String?> uid,
+    });
+
+class $$FavoriteVoicesTableFilterComposer
+    extends Composer<_$AppDatabase, $FavoriteVoicesTable> {
+  $$FavoriteVoicesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get voice => $composableBuilder(
+    column: $table.voice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get addedAt => $composableBuilder(
+    column: $table.addedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$FavoriteVoicesTableOrderingComposer
+    extends Composer<_$AppDatabase, $FavoriteVoicesTable> {
+  $$FavoriteVoicesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get voice => $composableBuilder(
+    column: $table.voice,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get addedAt => $composableBuilder(
+    column: $table.addedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$FavoriteVoicesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $FavoriteVoicesTable> {
+  $$FavoriteVoicesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get voice =>
+      $composableBuilder(column: $table.voice, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get addedAt =>
+      $composableBuilder(column: $table.addedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+}
+
+class $$FavoriteVoicesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $FavoriteVoicesTable,
+          FavoriteVoiceData,
+          $$FavoriteVoicesTableFilterComposer,
+          $$FavoriteVoicesTableOrderingComposer,
+          $$FavoriteVoicesTableAnnotationComposer,
+          $$FavoriteVoicesTableCreateCompanionBuilder,
+          $$FavoriteVoicesTableUpdateCompanionBuilder,
+          (
+            FavoriteVoiceData,
+            BaseReferences<
+              _$AppDatabase,
+              $FavoriteVoicesTable,
+              FavoriteVoiceData
+            >,
+          ),
+          FavoriteVoiceData,
+          PrefetchHooks Function()
+        > {
+  $$FavoriteVoicesTableTableManager(
+    _$AppDatabase db,
+    $FavoriteVoicesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FavoriteVoicesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FavoriteVoicesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FavoriteVoicesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> voice = const Value.absent(),
+                Value<DateTime> addedAt = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => FavoriteVoicesCompanion(
+                id: id,
+                voice: voice,
+                addedAt: addedAt,
+                uid: uid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String voice,
+                required DateTime addedAt,
+                Value<String?> uid = const Value.absent(),
+              }) => FavoriteVoicesCompanion.insert(
+                id: id,
+                voice: voice,
+                addedAt: addedAt,
+                uid: uid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$FavoriteVoicesTable, FavoriteVoiceData>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $FavoriteVoicesTable,
+                    FavoriteVoiceData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$FavoriteVoicesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $FavoriteVoicesTable,
+      FavoriteVoiceData,
+      $$FavoriteVoicesTableFilterComposer,
+      $$FavoriteVoicesTableOrderingComposer,
+      $$FavoriteVoicesTableAnnotationComposer,
+      $$FavoriteVoicesTableCreateCompanionBuilder,
+      $$FavoriteVoicesTableUpdateCompanionBuilder,
+      (
+        FavoriteVoiceData,
+        BaseReferences<_$AppDatabase, $FavoriteVoicesTable, FavoriteVoiceData>,
+      ),
+      FavoriteVoiceData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -14522,4 +15018,6 @@ class $AppDatabaseManager {
       $$WordReadingEntriesTableTableManager(_db, _db.wordReadingEntries);
   $$CommonReadingsTableTableManager get commonReadings =>
       $$CommonReadingsTableTableManager(_db, _db.commonReadings);
+  $$FavoriteVoicesTableTableManager get favoriteVoices =>
+      $$FavoriteVoicesTableTableManager(_db, _db.favoriteVoices);
 }

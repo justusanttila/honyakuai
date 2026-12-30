@@ -8,6 +8,8 @@ import 'package:read_aloud/read_aloud.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/database/daos/favorite_voices_dao.dart';
+import '../../core/providers/database_provider.dart';
 import '../../core/providers/settings_provider.dart';
 import '../../services/app_logger.dart';
 import '../../services/background_work.dart';
@@ -40,13 +42,35 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
   void goBack(bool goesBack) => _set(state.copyWith(goesBack: goesBack));
 
   /// Puts the voice [id] first in the lists, or back in its place.
-  void favor(String id, {required bool favorite}) => _set(
-    state.copyWith(
-      favorites: favorite
-          ? {...state.favorites, id}
-          : ({...state.favorites}..remove(id)),
-    ),
-  );
+  Future<void> favor(String id, {required bool favorite}) async {
+    if (!_isOwn(id)) {
+      final dao = ref.read(databaseProvider).favoriteVoicesDao;
+      return favorite ? dao.add(id) : dao.remove(id);
+    }
+    _set(
+      state.copyWith(
+        favorites: favorite
+            ? {...state.favorites, id}
+            : ({...state.favorites}..remove(id)),
+      ),
+    );
+  }
+
+  bool _isOwn(String id) => state.ownVoices.any((voice) => voice.id == id);
+
+  /// Gives the library the favorites that an earlier build kept here.
+  Future<void> _handOver(FavoriteVoicesDao dao) async {
+    final others = {
+      for (final id in state.favorites)
+        if (!_isOwn(id)) id,
+    };
+    if (others.isEmpty) return;
+    for (final id in others) {
+      await dao.add(id);
+    }
+    if (!ref.mounted) return;
+    _set(state.copyWith(favorites: state.favorites.difference(others)));
+  }
 
   void addOwn(String id, String name) => _set(state.withOwn(id, name));
   void removeOwn(String id) => _set(state.withoutOwn(id));
@@ -95,6 +119,21 @@ final listeningSettingsProvider =
     NotifierProvider<ListeningSettingsNotifier, ListeningSettings>(
       ListeningSettingsNotifier.new,
     );
+
+/// The voices that come first in the lists: those of the library, the same on
+/// every device, and the user's own on this one.
+final favoriteVoicesProvider = Provider<Set<String>>(
+  (ref) => {
+    ...?ref.watch(_syncedFavoritesProvider).value,
+    ...ref.watch(listeningSettingsProvider.select((s) => s.favorites)),
+  },
+);
+
+final _syncedFavoritesProvider = StreamProvider<Set<String>>((ref) async* {
+  final dao = ref.watch(databaseProvider).favoriteVoicesDao;
+  await ref.read(listeningSettingsProvider.notifier)._handOver(dao);
+  yield* dao.watchAll();
+});
 
 /// What the list of voices is narrowed to, until the app is closed.
 final voiceFilterProvider = Provider((ref) => VoiceFilter());
