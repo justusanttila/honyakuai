@@ -95,12 +95,12 @@ dependencies:
   read_aloud:
     git:
       url: https://github.com/justusanttila/read_aloud.git
-      ref: 035c3fddefcac879d3a1a72acac7c024448253eb
+      ref: 8ba0eefc07080a513a6b7a78a4e6d338fad5dc7f
   # Writes down what the user says (lib/features/dictation, in beta)
   speech_input:
     git:
       url: https://github.com/justusanttila/speech_input.git
-      ref: 66ae37837471dc9a2ad90a6d6c99e51371d88951
+      ref: 3347130f46bc303e5886ff3efce7ccff7674d33c
   # Keeps the screen on while listening
   wakelock_plus: ^1.8.0
   package_info_plus: ^10.2.2
