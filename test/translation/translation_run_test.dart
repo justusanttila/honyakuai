@@ -206,6 +206,19 @@ void main() {
     expect(run.container.read(activeRunProvider), isNull);
   });
 
+  test('a run adds up what its requests cost, failed attempts too', () async {
+    final run = await _book(
+      (batch, attempt) =>
+          batch.label == 'Chapter 1' && attempt == 1 ? Exception('no') : null,
+    );
+    // As the AI service does after each answer.
+    run.orchestrator.during = (_) async =>
+        (Zone.current[generationCostZoneKey] as GenerationCost)(0.01);
+    await run.start(chapters: [0, 2]);
+    expect(run.orchestrator.attempts, hasLength(3));
+    expect(run.stats.cost!.text, r'$0.03 ($0.015 a chapter)');
+  });
+
   test('a run begins a conversation of its own', () async {
     final run = await _book((_, _) => null);
     final sessions = run.db.aiSessionsDao;

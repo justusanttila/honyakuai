@@ -255,6 +255,8 @@ class ProgressIndicatorWidget extends HookConsumerWidget {
                     ],
                   ),
                 ),
+              if (runStats?.cost?.text case final cost?)
+                Text('Cost: $cost', style: TextStyle(color: textColor)),
             ],
           ),
         ),
@@ -596,7 +598,8 @@ class _FailedRunCard extends StatelessWidget {
               'Total time: ${formatDuration(stats.duration)} · '
               'Tokens sent: ${formatCount(stats.sentTokens)} · '
               'received: ${formatCount(stats.receivedTokens)}'
-              '${stats.writtenTokens > 0 ? ' (thinking ${formatCount(stats.thinkingTokens)}, writing ${formatCount(stats.writingTokens)})' : ''}',
+              '${stats.writtenTokens > 0 ? ' (thinking ${formatCount(stats.thinkingTokens)}, writing ${formatCount(stats.writingTokens)})' : ''}'
+              '${stats.cost?.text == null ? '' : ' · Cost: ${stats.cost!.text}'}',
               style: text,
             ),
             if (onRetry != null) ...[

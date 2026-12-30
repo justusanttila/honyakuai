@@ -46,6 +46,7 @@ extension AIServiceCompletion on AIService {
     AppLogger().d('API STREAM CALL: ${provider.name} $model');
     progress?.call(GenerationPhase.waiting, 0, const {});
     var characters = 0;
+    double? cost;
     final written = StringBuffer();
     // A JSON reply (models without tool calling) carries its pages the same
     // way the tool does; plain text counts nothing.
@@ -59,6 +60,7 @@ extension AIServiceCompletion on AIService {
         cancelToken: cancelToken,
         type: 'translation',
       )) {
+        cost = chunk.usageInfo?.cost ?? cost;
         if (chunk.type == mpa.ChunkType.thinking) {
           progress?.call(GenerationPhase.thinking, 0, translated.finished);
         } else if (chunk.type == mpa.ChunkType.text &&
@@ -74,9 +76,16 @@ extension AIServiceCompletion on AIService {
           yield chunk.textContent!;
         }
       }
+      _zoneCost()?.call(cost);
       _zoneWritten()?.call(countTextTokens(written.toString()));
+    } on mpa.ToolFailure {
+      _zoneCost()?.call(cost);
+      rethrow;
     } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) rethrow;
+      if (e.type == DioExceptionType.cancel) {
+        _zoneCost()?.call(null);
+        rethrow;
+      }
       throw await handleApiError(e, provider);
     }
   }

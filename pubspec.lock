@@ -958,8 +958,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "532380231713c291de2c074301819428266bf62b"
-      resolved-ref: "532380231713c291de2c074301819428266bf62b"
+      ref: "6943a3361b0b7549c00d5c29f2ae4f556c80947c"
+      resolved-ref: "6943a3361b0b7549c00d5c29f2ae4f556c80947c"
       url: "https://github.com/justusanttila/multi_provider_ai.git"
     source: git
     version: "0.1.0"

@@ -596,7 +596,11 @@ bar moves by the time the finished batches took per paragraph
 
 The finished run's card splits the tokens received into writing (the
 answers' tiktoken count) and thinking (what the provider counted beyond
-it, shown or hidden), so both are estimates.
+it, shown or hidden), so both are estimates. Its cost is what OpenRouter or
+Venice charged, as each answer reports it: `AIService` passes it to the
+run's zone (`GenerationCost`) for every request, unusable answers included,
+and `RunCost` (domain/run) adds it up. The prices in the model list come
+from the package's `ModelPrices`, filled when the list is fetched.
 
 ## 6. AI layer
 

@@ -138,17 +138,27 @@ typedef GenerationWritten = void Function(int tokens);
 /// Zone key for a [GenerationWritten], set beside the progress.
 const Symbol generationWrittenZoneKey = #honyakuaiGenerationWritten;
 
+/// Hears, after each model request that was answered, what the provider
+/// charged for it in US dollars; null when it doesn't say, or when the
+/// answer broke off before it could.
+typedef GenerationCost = void Function(double? cost);
+
+/// Zone key for a [GenerationCost], set beside the progress.
+const Symbol generationCostZoneKey = #honyakuaiGenerationCost;
+
 /// Runs [body] with [progress] hearing every model request made inside it,
-/// and [onWritten] what each finished request wrote.
+/// [onWritten] what each finished request wrote and [onCost] what each cost.
 R withGenerationProgress<R>(
   GenerationProgress progress,
   R Function() body, {
   GenerationWritten? onWritten,
+  GenerationCost? onCost,
 }) => runZoned(
   body,
   zoneValues: {
     generationProgressZoneKey: progress,
     generationWrittenZoneKey: ?onWritten,
+    generationCostZoneKey: ?onCost,
   },
 );
 
@@ -160,6 +170,11 @@ GenerationProgress? _zoneProgress() {
 GenerationWritten? _zoneWritten() {
   final value = Zone.current[generationWrittenZoneKey];
   return value is GenerationWritten ? value : null;
+}
+
+GenerationCost? _zoneCost() {
+  final value = Zone.current[generationCostZoneKey];
+  return value is GenerationCost ? value : null;
 }
 
 /// KoboldCpp's OpenAI-compatible endpoint on the local machine.
