@@ -36,6 +36,7 @@ import 'export_dialog.dart';
 import 'book_navigation.dart';
 import 'book_queue_card.dart';
 import 'book_settings_screen.dart';
+import 'chapter_progress.dart';
 import 'book_providers.dart';
 import 'read_button.dart';
 import '../../../core/presentation/app_snack_bar.dart';
@@ -208,8 +209,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
       );
     }
     final theme = Theme.of(context);
-    final allCounts = ref.watch(chapterCountsProvider).value;
-    final counts = allCounts?[book.id];
+    final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
     final novel = book.isWebNovel
@@ -241,10 +241,6 @@ class _BookScreenState extends ConsumerState<BookScreen> {
               .firstOrNull
         : null;
 
-    // A book with nothing loaded has no counts of its own.
-    final stored = allCounts == null ? null : counts?.stored ?? 0;
-    final translated = counts?.translated ?? 0;
-    final total = book.totalChapters;
     // A novel imported from a later chapter goes on after its last one.
     final range = novel == null
         ? null
@@ -331,15 +327,6 @@ class _BookScreenState extends ConsumerState<BookScreen> {
           ),
         ),
       ],
-    );
-
-    final progress = _ChapterProgress(
-      total: total,
-      stored: stored,
-      translated: translated,
-      read: counts?.read ?? 0,
-      lookingUp: _lookingUp,
-      readAsIs: readAsIs,
     );
 
     final chapterLabel = _chapterLabel(position);
@@ -456,7 +443,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                         },
                       ),
                     ] else ...[
-                      progress,
+                      ReadProgressCard(progress: ReadProgress.of(book, counts)),
                       BookQueueCard(bookId: book.id),
                       const SizedBox(height: 20),
                       LayoutBuilder(
@@ -678,114 +665,6 @@ class _Pill extends StatelessWidget {
         text,
         style: theme.textTheme.labelSmall?.copyWith(
           color: theme.colorScheme.onSecondaryContainer,
-        ),
-      ),
-    );
-  }
-}
-
-/// How far the book has come, a bar for each step: chapters read,
-/// translated and loaded, each out of the step after it, so a long novel's
-/// bars show something from its first chapters on.
-class _ChapterProgress extends StatelessWidget {
-  const _ChapterProgress({
-    required this.total,
-    required this.stored,
-    required this.translated,
-    required this.read,
-    required this.lookingUp,
-    this.readAsIs = false,
-  });
-
-  /// How many chapters the site has; null for a book file, or while not
-  /// known.
-  final int? total;
-  final int? stored;
-  final int translated;
-  final int read;
-  final bool lookingUp;
-
-  /// The book is read untranslated: what is read is out of what is loaded.
-  final bool readAsIs;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final loaded = stored;
-
-    TableRow row(String name, int? count, int? of, {required Key key}) {
-      // A site can take chapters down that are still loaded here.
-      final known = count != null && of != null && of >= count && of > 0;
-      final share = known
-          ? count / of
-          : (count ?? 0) > 0
-          ? 1.0
-          : lookingUp
-          ? null
-          : 0.0;
-      return TableRow(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 7),
-            child: Text(name, style: theme.textTheme.bodyMedium),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: ExcludeSemantics(
-              child: LinearProgressIndicator(
-                minHeight: 10,
-                borderRadius: BorderRadius.circular(5),
-                backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                value: share,
-              ),
-            ),
-          ),
-          Text.rich(
-            key: key,
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: count == null ? '–' : '$count',
-                  style: theme.textTheme.titleMedium,
-                ),
-                if (known) TextSpan(text: ' of $of'),
-              ],
-            ),
-            textAlign: TextAlign.end,
-            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-          ),
-        ],
-      );
-    }
-
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-        child: Table(
-          columnWidths: const {
-            0: IntrinsicColumnWidth(),
-            1: FlexColumnWidth(),
-            2: IntrinsicColumnWidth(),
-          },
-          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-          children: [
-            row(
-              'Read',
-              read,
-              readAsIs ? loaded : translated,
-              key: const Key('stat-read'),
-            ),
-            if (!readAsIs)
-              row(
-                'Translated',
-                translated,
-                loaded,
-                key: const Key('stat-translated'),
-              ),
-            row('Loaded', loaded, total, key: const Key('stat-loaded')),
-          ],
         ),
       ),
     );
