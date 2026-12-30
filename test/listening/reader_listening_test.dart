@@ -678,6 +678,12 @@ void main() {
     Finder arrow(IconData icon) =>
         find.descendant(of: wayBack, matching: find.byIcon(icon));
     expect(arrow(Icons.arrow_back), findsOneWidget);
+    Color? color(Finder button) => tester
+        .widget<IconButton>(
+          find.ancestor(of: button, matching: find.byType(IconButton)),
+        )
+        .color;
+    expect(color(arrow(Icons.arrow_back)), color(find.byIcon(Icons.tune)));
     expect(tester.getCenter(find.byTooltip('Voice and speed')), settings);
     await tester.tap(wayBack);
     await comeAlong(tester);

@@ -46,17 +46,13 @@ class ListeningBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget button(
-      String tooltip,
-      Widget icon,
-      VoidCallback onPressed, {
-      Color? color,
-    }) => IconButton(
-      tooltip: tooltip,
-      icon: icon,
-      color: color ?? colors.muted,
-      onPressed: onPressed,
-    );
+    Widget button(String tooltip, Widget icon, VoidCallback onPressed) =>
+        IconButton(
+          tooltip: tooltip,
+          icon: icon,
+          color: colors.muted,
+          onPressed: onPressed,
+        );
     // The middle place is kept while it is empty, so that the others stay
     // where they are when the arrow comes and goes.
     Widget side(Widget first, Widget? middle, Widget last) => Expanded(
@@ -91,7 +87,6 @@ class ListeningBar extends StatelessWidget {
                       'Back to where the voice was',
                       Icon(isBefore ? Icons.arrow_back : Icons.arrow_forward),
                       onPressed,
-                      color: colors.text,
                     ),
                     null => null,
                   },
