@@ -443,7 +443,7 @@ class _BookScreenState extends ConsumerState<BookScreen> {
                         },
                       ),
                     ] else ...[
-                      ReadProgressCard(progress: ReadProgress.of(book, counts)),
+                      ReadProgressCard(book: book),
                       BookQueueCard(bookId: book.id),
                       const SizedBox(height: 20),
                       LayoutBuilder(

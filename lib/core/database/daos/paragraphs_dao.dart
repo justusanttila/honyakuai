@@ -531,18 +531,17 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
       _watchBook(() => countsOf(bookId), (chapters) => chapters.length);
 
   /// What [read] finds in some chapters, again whenever their text or
-  /// notes, or the tables [also], change. A look at every paragraph of a novel of thousands of
+  /// notes change. A look at every paragraph of a novel of thousands of
   /// chapters takes a good part of a second, and chapters may be coming in
   /// one after another: there it rests a moment between two looks, so that
   /// the pages being read get their turn.
   Stream<T> _watchBook<T>(
     Future<T> Function() read,
-    int Function(T found) chaptersOf, {
-    Set<ResultSetImplementation> also = const {},
-  }) async* {
+    int Function(T found) chaptersOf,
+  ) async* {
     final changes = customSelect(
       'SELECT 1',
-      readsFrom: {chapters, paragraphs, paragraphNotes, ...also},
+      readsFrom: {chapters, paragraphs, paragraphNotes},
     ).watch();
     await for (final _ in changes) {
       final found = await read();
@@ -645,37 +644,27 @@ class ParagraphsDao extends DatabaseAccessor<AppDatabase>
       (SELECT COUNT(*) FROM paragraphs p WHERE p.chapter_id = c.id)
   ''';
 
-  /// Per book: the chapters stored, how many of them are translated, and
-  /// how many of those that can be read (the translated ones, or all of a
-  /// book read as is) come before the reader's place.
+  /// Per book: the chapters stored, and how many of them are translated.
   /// Books with no chapters stored yet are left out.
-  Stream<Map<String, ({int stored, int translated, int read})>>
-  watchChapterCounts() => _watchBook(
-    () async {
-      final rows = await customSelect(
-        '''
+  Stream<Map<String, ({int stored, int translated})>> watchChapterCounts() =>
+      _watchBook(() async {
+        final rows = await customSelect(
+          '''
         SELECT c.book_id AS book_id, COUNT(*) AS stored,
-          SUM(CASE WHEN $_wholeChapter THEN 1 ELSE 0 END) AS translated,
-          SUM(CASE WHEN c.chapter_index < COALESCE(b.chapters_read, 0)
-            AND (b.read_as_is = 1 OR ($_wholeChapter))
-            THEN 1 ELSE 0 END) AS read_through
-        FROM chapters c JOIN books b ON b.id = c.book_id
+          SUM(CASE WHEN $_wholeChapter THEN 1 ELSE 0 END) AS translated
+        FROM chapters c
         GROUP BY c.book_id
         ''',
-        readsFrom: {books, chapters, paragraphs},
-      ).get();
-      return {
-        for (final row in rows)
-          row.read<String>('book_id'): (
-            stored: row.read<int>('stored'),
-            translated: row.read<int>('translated'),
-            read: row.read<int>('read_through'),
-          ),
-      };
-    },
-    (books) => books.values.fold(0, (sum, book) => sum + book.stored),
-    also: {books},
-  );
+          readsFrom: {chapters, paragraphs},
+        ).get();
+        return {
+          for (final row in rows)
+            row.read<String>('book_id'): (
+              stored: row.read<int>('stored'),
+              translated: row.read<int>('translated'),
+            ),
+        };
+      }, (books) => books.values.fold(0, (sum, book) => sum + book.stored));
 
   /// Whether any of the book's text is translated.
   Stream<bool> watchHasTranslation(String bookId) => customSelect(

@@ -741,6 +741,7 @@ mixin _Listening on ConsumerState<ReaderView> {
       key: const Key('listening-ask'),
       tooltip: switch (status) {
         DictationStatus.idle => 'Ask about this page aloud',
+        DictationStatus.starting ||
         DictationStatus.writing => dictationTooltip(status),
         _ => 'Ask',
       },
@@ -759,9 +760,11 @@ mixin _Listening on ConsumerState<ReaderView> {
   Widget? _voiceChip(ReaderColors colors) => _asksAloud
       ? ListeningChip(
           colors: colors,
-          text: _dictation!.status == DictationStatus.writing
-              ? 'Writing it down…'
-              : 'Ask your question, then tap again',
+          text: switch (_dictation!.status) {
+            DictationStatus.starting => 'Starting the microphone…',
+            DictationStatus.writing => 'Writing it down…',
+            _ => 'Ask your question, then tap again',
+          },
         )
       : _listening!.isLoading
       ? ShownLate(

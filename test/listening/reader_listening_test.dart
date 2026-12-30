@@ -926,7 +926,12 @@ void main() {
 
     testWidgets('asks about the page, with the original', (tester) async {
       await read(tester);
+      // A Bluetooth headset takes a moment, and what is said then is lost.
+      final starting = dictation.starting = Completer<void>();
       await tester.tap(ask);
+      await settle(tester);
+      expect(find.text('Starting the microphone…'), findsOneWidget);
+      starting.complete();
       await settle(tester);
       // The voice would be recorded too.
       expect(speech.log.last, 'pause');
