@@ -1128,8 +1128,14 @@ term found only inside a longer katakana or kanji word
 - **Sync between devices**: Settings → App & Data's account card signs in to the anttila.dev
   account (`AccountCard`, features/account). `LibrarySync`
   (features/account/domain/library_sync.dart, ChapterAI's `StorySync`
-  without billing) runs a round on sign-in, unlock, every 2 minutes and
-  soon after a local write. The database records changes only once
+  without billing) runs a round on sign-in, unlock, every 2 minutes,
+  soon after a local write, and when the app comes back to the front
+  (`resumed`), as timers stand still while a phone has the app frozen. A
+  round that found the cloud out of reach is tried again after 5, 15 and
+  30 seconds. Requests go through `encrypted_sync`'s `TimeLimitClient`, so a connection that
+  died while the phone slept fails instead of holding every later round.
+  `SyncTitle` shows a round longer than a second, and being
+  offline, beside the Library title. The database records changes only once
   someone signs in; `librarySyncProvider` is watched from `TranslatorApp`
   so it runs app-wide, and only in builds made with
   `--dart-define-from-file=cloud.json`.

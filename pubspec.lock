@@ -377,8 +377,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "090438ef5474f1e19c33fc278f1de359b62bcdf5"
-      resolved-ref: "090438ef5474f1e19c33fc278f1de359b62bcdf5"
+      ref: "79f44ce25770daef93f3b1a9247fabc17433a310"
+      resolved-ref: "79f44ce25770daef93f3b1a9247fabc17433a310"
       url: "https://github.com/justusanttila/encrypted_sync.git"
     source: git
     version: "0.1.0"
@@ -707,7 +707,7 @@ packages:
     source: hosted
     version: "0.15.8"
   http:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: http
       sha256: "79f17b885a65319586e991fd2a5adaf1cb5d42e2a5c284ed9eb214fb7fa0346c"

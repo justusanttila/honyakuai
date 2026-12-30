@@ -252,7 +252,9 @@ class AccountPanel extends StatelessWidget {
     final last = sync.lastSynced;
     final when = last == null ? null : _time(last.toLocal());
     return switch (sync.status) {
-      LibrarySyncStatus.signedOut => 'Signed out',
+      // The card asks only while signed in: the first round is still
+      // checking the account.
+      LibrarySyncStatus.signedOut => 'Connecting…',
       LibrarySyncStatus.locked => 'Waiting for this device to be approved',
       LibrarySyncStatus.syncing => 'Syncing…',
       LibrarySyncStatus.synced => 'Synced${when == null ? '' : ' at $when'}',
