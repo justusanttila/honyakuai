@@ -1,5 +1,7 @@
 package dev.anttila.honyakuai
 
+import android.Manifest
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,13 +11,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -30,6 +36,9 @@ import android.view.KeyEvent
 import android.view.ViewConfiguration
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import kotlin.math.PI
+import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Reading aloud in Android's own player: in the notification drawer, on the
@@ -55,6 +64,10 @@ object ListeningPlayer {
         val length: Long,
         /** Whether the voice speaks just now, and the bar moves with it. */
         val moving: Boolean,
+        /** Whether three presses of the headphones ask a question while paused. */
+        val asks: Boolean,
+        /** Whether a question is being asked, or its answer is on its way. */
+        val asking: Boolean,
     )
 
     var shown: Shown? = null
@@ -83,6 +96,8 @@ object ListeningPlayer {
                             at = call.argument<Number>("at")?.toLong() ?: -1L,
                             length = call.argument<Number>("length")?.toLong() ?: -1L,
                             moving = call.argument<Boolean>("moving") == true,
+                            asks = call.argument<Boolean>("asks") == true,
+                            asking = call.argument<Boolean>("asking") == true,
                         )
                         try {
                             show(context)
@@ -97,6 +112,10 @@ object ListeningPlayer {
                         setCover(context, call.arguments as? ByteArray)
                         result.success(null)
                     }
+                    "chime" -> {
+                        chime(context)
+                        result.success(null)
+                    }
                     "hide" -> {
                         shown = null
                         covers++
@@ -109,6 +128,71 @@ object ListeningPlayer {
             }
         }
     }
+
+    /**
+     * Two short rising notes: the microphone is on. A Bluetooth headset that
+     * lends its microphone plays only what belongs to a call.
+     */
+    private fun chime(context: Context) {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        @Suppress("DEPRECATION")
+        val inHeadset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val type = audio.communicationDevice?.type
+            type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || type == AudioDeviceInfo.TYPE_BLE_HEADSET
+        } else {
+            audio.isBluetoothScoOn
+        }
+        val notes = chimeNotes()
+        try {
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(
+                            if (inHeadset) {
+                                AudioAttributes.USAGE_VOICE_COMMUNICATION
+                            } else {
+                                AudioAttributes.USAGE_MEDIA
+                            },
+                        )
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(CHIME_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(notes.size * 2)
+                .build()
+            track.write(notes, 0, notes.size)
+            track.play()
+            main.postDelayed({ track.release() }, 1500)
+        } catch (e: RuntimeException) {
+            // The question can be asked without it.
+            Log.w(TAG, "The chime could not be played", e)
+        }
+    }
+
+    private fun chimeNotes(): ShortArray {
+        // The headset may swallow the first moment.
+        val silence = CHIME_RATE / 10
+        val length = CHIME_RATE * 12 / 100
+        val fade = CHIME_RATE / 100
+        val notes = ShortArray(silence + length * 2)
+        for ((index, pitch) in listOf(659.25, 987.77).withIndex()) {
+            for (i in 0 until length) {
+                val edge = min(1.0, min(i, length - i) / fade.toDouble())
+                val wave = sin(2 * PI * pitch * i / CHIME_RATE)
+                notes[silence + index * length + i] = (wave * edge * 9000).toInt().toShort()
+            }
+        }
+        return notes
+    }
+
+    private const val CHIME_RATE = 16000
 
     private fun show(context: Context) {
         val running = service
@@ -175,6 +259,10 @@ object ListeningPlayer {
  * It pauses the voice for a call, a navigation prompt or another app's
  * audio, and goes on after the short ones. It also pauses when headphones
  * are pulled out.
+ *
+ * It can hear a question too (lib/features/dictation), also with the screen
+ * off. Android allows that only to a service that said so while the app was
+ * in view and allowed to use the microphone.
  */
 class ListeningService : Service() {
     private lateinit var session: MediaSession
@@ -192,11 +280,43 @@ class ListeningService : Service() {
     /** Whether the voice goes on by itself once the other audio is over. */
     private var goesOnAfter = false
 
-    /** A press of the headphones' one button that may be the first of two. */
-    private var pressedOnce = false
-    private val playOrPause = Runnable {
-        pressedOnce = false
-        pressed(if (ListeningPlayer.shown?.playing == true) PAUSE else PLAY)
+    /** Presses of the headphones' one button that may not be all yet. */
+    private var presses = 0
+    private val pressesOver = Runnable {
+        val count = presses
+        presses = 0
+        if (count == 1) {
+            pressed(if (ListeningPlayer.shown?.playing == true) PAUSE else PLAY)
+        } else if (count == 2 && asks) {
+            pressed(PREVIOUS)
+        }
+    }
+
+    /** Whether three presses ask a question: not while the voice reads. */
+    private val asks: Boolean
+        get() = ListeningPlayer.shown?.let { it.asks && !it.playing } == true
+
+    /** Whether Android lets the microphone hear with the screen off. */
+    private var hears = false
+
+    /** Whether a Bluetooth headset lends its microphone. */
+    private var headsetHears = false
+
+    /**
+     * Many headsets take the microphone for a phone call: pressed then, they
+     * hang up instead of sending the press.
+     */
+    private val headsetMicrophone = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1)) {
+                AudioManager.SCO_AUDIO_STATE_CONNECTED -> headsetHears = true
+                AudioManager.SCO_AUDIO_STATE_DISCONNECTED -> {
+                    val hungUp = headsetHears && ListeningPlayer.shown?.asking == true
+                    headsetHears = false
+                    if (hungUp) ListeningPlayer.press(ASKED)
+                }
+            }
+        }
     }
 
     /** Paused for long, the player goes; the reader still has its place. */
@@ -294,6 +414,10 @@ class ListeningService : Service() {
             unplugged,
             IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
         )
+        registerReceiver(
+            headsetMicrophone,
+            IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED),
+        )
         ListeningPlayer.service = this
         // The voice may only be made ready, and never played.
         handler.postDelayed(giveUp, PAUSED_FOR_MS)
@@ -316,6 +440,9 @@ class ListeningService : Service() {
      * skip buttons in the player, where the round arrows are.
      *
      * A single button plays and pauses, and pressed twice it goes back too.
+     *
+     * While the voice is paused, three presses ask a question. Headphones that
+     * count themselves send two as a skip on and three as a skip back.
      */
     private fun headphones(intent: Intent): Boolean {
         @Suppress("DEPRECATION")
@@ -328,28 +455,36 @@ class ListeningService : Service() {
         val isPress = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         when (event.keyCode) {
             KeyEvent.KEYCODE_MEDIA_NEXT,
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-            KeyEvent.KEYCODE_MEDIA_REWIND,
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
             -> if (isPress) pressed(PREVIOUS)
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_MEDIA_REWIND,
+            -> if (isPress) if (asks) ask() else pressed(PREVIOUS)
             KeyEvent.KEYCODE_HEADSETHOOK,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             -> if (isPress) {
-                handler.removeCallbacks(playOrPause)
-                if (pressedOnce) {
-                    pressedOnce = false
-                    pressed(PREVIOUS)
-                } else {
-                    pressedOnce = true
-                    handler.postDelayed(
-                        playOrPause,
-                        ViewConfiguration.getDoubleTapTimeout().toLong(),
-                    )
-                }
+                handler.removeCallbacks(pressesOver)
+                presses++
+                // Only where a third means something does the second wait.
+                if (presses == 2 && !asks) pressed(PREVIOUS)
+                if (presses == 3 && asks) ask()
+                handler.postDelayed(
+                    pressesOver,
+                    ViewConfiguration.getDoubleTapTimeout().toLong(),
+                )
             }
             else -> return false
         }
         return true
+    }
+
+    private fun ask() {
+        // Until Dart says that a question is being asked.
+        wakeLock.acquire(10_000L)
+        // Nor does the player go in the middle of it.
+        handler.removeCallbacks(giveUp)
+        handler.postDelayed(giveUp, PAUSED_FOR_MS)
+        pressed(ASK)
     }
 
     private fun pressed(command: String) {
@@ -373,11 +508,16 @@ class ListeningService : Service() {
             playing,
             cover,
         )
-        if (!inForeground || describes != described) {
+        if (!inForeground || describes != described || (!hears && mayHear())) {
             described = describes
             describe(shown, playing, cover)
         }
         if (playing != wasPlaying) playingChanged(playing)
+        if (playing || shown?.asking == true) {
+            wakeLock.acquire()
+        } else if (wakeLock.isHeld) {
+            wakeLock.release()
+        }
     }
 
     private fun describe(shown: ListeningPlayer.Shown?, playing: Boolean, cover: Bitmap?) {
@@ -391,7 +531,11 @@ class ListeningService : Service() {
                 .build(),
         )
         val notification = notification(shown, playing, cover)
-        if (inForeground) {
+        if (!hears && mayHear() && startHearing(notification)) {
+            inForeground = true
+            hears = true
+            ListeningPlayer.press(MICROPHONE, true)
+        } else if (inForeground) {
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                 .notify(NOTIFICATION, notification)
         } else {
@@ -408,16 +552,50 @@ class ListeningService : Service() {
         }
     }
 
+    /**
+     * Whether the service can ask to hear with the screen off later: the user
+     * lets the app use the microphone, and the app is in view. Out of view
+     * Android refuses it, or before Android 14 gives only silence.
+     */
+    private fun mayHear(): Boolean {
+        if (ListeningPlayer.shown?.asks != true) return false
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        val process = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(process)
+        return process.importance ==
+            ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    /** Only while a question is asked is the microphone really on. */
+    private fun startHearing(notification: Notification): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            startForeground(
+                NOTIFICATION,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            )
+        } else {
+            startForeground(NOTIFICATION, notification)
+        }
+        true
+    } catch (e: RuntimeException) {
+        Log.w(ListeningPlayer.TAG, "The microphone is only there in view", e)
+        false
+    }
+
     private fun playingChanged(playing: Boolean) {
         wasPlaying = playing
         handler.removeCallbacks(giveUp)
         if (playing) {
             goesOnAfter = false
-            wakeLock.acquire()
             // During a call Android doesn't give it.
             if (!takeFocus()) ListeningPlayer.press("pause")
         } else {
-            if (wakeLock.isHeld) wakeLock.release()
             // Kept while it waits for its turn, or it wouldn't hear of it.
             if (!goesOnAfter) leaveFocus()
             handler.postDelayed(giveUp, PAUSED_FOR_MS)
@@ -586,6 +764,8 @@ class ListeningService : Service() {
         if (ListeningPlayer.service === this) ListeningPlayer.service = null
         handler.removeCallbacksAndMessages(null)
         unregisterReceiver(unplugged)
+        unregisterReceiver(headsetMicrophone)
+        if (hears) ListeningPlayer.press(MICROPHONE, false)
         leaveFocus()
         if (wakeLock.isHeld) wakeLock.release()
         session.isActive = false
@@ -607,6 +787,9 @@ class ListeningService : Service() {
         const val PREVIOUS_CHAPTER = "previousChapter"
         const val NEXT_CHAPTER = "nextChapter"
         const val SEEK = "seek"
+        const val ASK = "ask"
+        const val ASKED = "asked"
+        const val MICROPHONE = "microphone"
 
         /** The brush stroke of the app's icon. */
         const val CORAL = 0xFFFF5A3C.toInt()

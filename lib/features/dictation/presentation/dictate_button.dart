@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueChanged, ValueListenable;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,42 +13,53 @@ import '../dictation_providers.dart';
 
 /// Records for [owner] and gives back what was said. Null when there is
 /// nothing to go on with, which the user is told unless they cancelled it.
+/// [onFailed] is told it too, for a user who may not be looking.
 Future<String?> dictate(
   Dictation dictation,
   Object owner,
-  Snacks snacks,
-) async {
+  Snacks snacks, {
+  ValueChanged<String>? onFailed,
+}) async {
+  String? failed(void Function(String) show, String message) {
+    show(message);
+    onFailed?.call(message);
+    return null;
+  }
+
   try {
     final text = await dictation.record(owner);
     if (text != '') return text;
     final heard = dictation.heard;
     AppLogger().w('No words in what was recorded: $heard');
-    if (heard != null && heard.isSilent) {
-      snacks.warning(
-        'The microphone gave no sound. Another app may be using it, or it is '
-        'switched off.',
-      );
-    } else {
-      snacks.info(
-        'No words could be made out. Try again closer to the microphone.',
-      );
-    }
+    return heard != null && heard.isSilent
+        ? failed(
+            snacks.warning,
+            'The microphone gave no sound. Another app may be using it, or it '
+            'is switched off.',
+          )
+        : failed(
+            snacks.info,
+            'No words could be made out. Try again closer to the microphone.',
+          );
   } on MicrophoneDenied {
-    snacks.warning(
+    return failed(
+      snacks.warning,
       'To speak, allow HonyakuAI to use the microphone in the device’s '
       'settings.',
     );
   } on PlatformException catch (e, st) {
     AppLogger().e('The microphone failed', error: e, stackTrace: st);
-    snacks.error('The microphone could not be used: ${e.message ?? e.code}');
+    return failed(
+      snacks.error,
+      'The microphone could not be used: ${e.message ?? e.code}',
+    );
   } on OnlineDictationError catch (e, st) {
     AppLogger().e('Dictation failed', error: e, stackTrace: st);
-    snacks.error('$e');
+    return failed(snacks.error, '$e');
   } catch (e, st) {
     AppLogger().e('Dictation failed', error: e, stackTrace: st);
-    snacks.error('What you said could not be written down: $e');
+    return failed(snacks.error, 'What you said could not be written down: $e');
   }
-  return null;
 }
 
 /// The text of a field where it matters whether it was spoken: what is asked
