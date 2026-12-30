@@ -12,6 +12,8 @@
     <!-- Speaking instead of typing (lib/features/dictation). Asked for at the
          first tap on a microphone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Speaking into a Bluetooth headset. Nobody is asked for it. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="false" />

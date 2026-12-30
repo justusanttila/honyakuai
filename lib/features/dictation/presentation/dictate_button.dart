@@ -21,7 +21,18 @@ Future<String?> dictate(
   try {
     final text = await dictation.record(owner);
     if (text != '') return text;
-    snacks.info('No speech was heard.');
+    final heard = dictation.heard;
+    AppLogger().w('No words in what was recorded: $heard');
+    if (heard != null && heard.isSilent) {
+      snacks.warning(
+        'The microphone gave no sound. Another app may be using it, or it is '
+        'switched off.',
+      );
+    } else {
+      snacks.info(
+        'No words could be made out. Try again closer to the microphone.',
+      );
+    }
   } on MicrophoneDenied {
     snacks.warning(
       'To speak, allow HonyakuAI to use the microphone in the device’s '
@@ -155,11 +166,13 @@ class _DictateButtonState extends ConsumerState<DictateButton> {
 
 String dictationTooltip(DictationStatus status) => switch (status) {
   DictationStatus.idle => 'Speak',
-  DictationStatus.starting || DictationStatus.recording => 'Done speaking',
+  DictationStatus.starting => 'Starting the microphone…',
+  DictationStatus.recording => 'Done speaking',
   DictationStatus.writing => 'Writing it down…',
 };
 
-/// A microphone, which turns into a red stop button that swells with the
+/// A microphone, with a ring around it until it can hear: a Bluetooth headset
+/// takes a second or two. It turns into a red stop button that swells with the
 /// voice it hears, and then into a ring while the text is made.
 class DictationIcon extends StatelessWidget {
   const DictationIcon({
@@ -178,7 +191,18 @@ class DictationIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) => switch (status) {
     DictationStatus.idle => Icon(Icons.mic_none, color: color),
-    DictationStatus.starting => Icon(Icons.mic, color: color),
+    DictationStatus.starting => SizedBox.square(
+      dimension: 30,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: CircularProgressIndicator(strokeWidth: 2, color: color),
+          ),
+          Icon(Icons.mic, size: 18, color: color),
+        ],
+      ),
+    ),
     DictationStatus.recording => SizedBox.square(
       dimension: 40,
       child: Stack(

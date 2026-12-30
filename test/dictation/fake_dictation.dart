@@ -12,6 +12,12 @@ class FakeDictation implements Microphone, SpeechRecognizer {
   bool allowed = true;
   bool isOn = false;
 
+  /// How loud the sound is, of 32768. A quiet room is louder than 0.
+  int loudness = 900;
+
+  /// Holds up the microphone until it is done.
+  Completer<void>? starting;
+
   /// Holds up the writing until it is done.
   Completer<void>? writing;
   StreamController<Uint8List>? _sound;
@@ -31,9 +37,12 @@ class FakeDictation implements Microphone, SpeechRecognizer {
 
   @override
   Future<Stream<Uint8List>> start() async {
+    await starting?.future;
     isOn = true;
     final sound = _sound = StreamController<Uint8List>();
-    sound.add(Uint8List.sublistView(Int16List(16000)..fillRange(0, 16000, 9)));
+    sound.add(
+      Uint8List.sublistView(Int16List(16000)..fillRange(0, 16000, loudness)),
+    );
     return sound.stream;
   }
 
