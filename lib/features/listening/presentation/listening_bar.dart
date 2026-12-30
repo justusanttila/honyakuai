@@ -18,6 +18,7 @@ class ListeningBar extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     required this.onSettings,
+    this.microphone,
   });
 
   final BookListening listening;
@@ -27,12 +28,19 @@ class ListeningBar extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback onSettings;
 
+  /// The button that asks about the page aloud, where there is one.
+  final Widget? microphone;
+
   /// From the top of the curve over the play button to the bottom of the one
   /// under it.
   static const height = 84.0;
 
   /// Just the room its buttons need, so that it covers little of the page.
   static const _maxWidth = 300.0;
+
+  /// The same with [microphone], which stands on one side only: the play
+  /// button keeps the middle.
+  static const _wideWidth = 344.0;
 
   @override
   Widget build(BuildContext context) {
@@ -43,8 +51,11 @@ class ListeningBar extends StatelessWidget {
           color: colors.muted,
           onPressed: onPressed,
         );
+    final microphone = this.microphone;
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: _maxWidth),
+      constraints: BoxConstraints(
+        maxWidth: microphone == null ? _maxWidth : _wideWidth,
+      ),
       child: SizedBox(
         height: height,
         child: Material(
@@ -55,36 +66,58 @@ class ListeningBar extends StatelessWidget {
             side: BorderSide(color: colors.muted.withValues(alpha: 0.35)),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Row(
-            children: [
-              const SizedBox(width: 4),
-              button('Voice and speed', const Icon(Icons.tune), onSettings),
-              const Spacer(),
-              button(
-                'Previous sentence',
-                const Icon(Icons.replay, size: 28),
-                onPrevious,
-              ),
-              SizedBox(
-                width: height,
-                child: Center(child: _playButton(context)),
-              ),
-              button(
-                'Next sentence',
-                Transform.flip(
-                  flipX: true,
-                  child: const Icon(Icons.replay, size: 28),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      button(
+                        'Voice and speed',
+                        const Icon(Icons.tune),
+                        onSettings,
+                      ),
+                      button(
+                        'Previous sentence',
+                        const Icon(Icons.replay, size: 28),
+                        onPrevious,
+                      ),
+                    ],
+                  ),
                 ),
-                onNext,
-              ),
-              const Spacer(),
-              button(
-                'Stop reading aloud',
-                const Icon(Icons.close),
-                listening.stop,
-              ),
-              const SizedBox(width: 4),
-            ],
+                SizedBox(
+                  width: height,
+                  child: Center(child: _playButton(context)),
+                ),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final child in [
+                        button(
+                          'Next sentence',
+                          Transform.flip(
+                            flipX: true,
+                            child: const Icon(Icons.replay, size: 28),
+                          ),
+                          onNext,
+                        ),
+                        ?microphone,
+                        button(
+                          'Stop reading aloud',
+                          const Icon(Icons.close),
+                          listening.stop,
+                        ),
+                      ])
+                        // Three are a little closer together than two.
+                        microphone == null ? child : Flexible(child: child),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

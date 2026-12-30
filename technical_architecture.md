@@ -235,8 +235,11 @@ closed first. Opening any of them makes the book the open book
   "Edit title…" renames the book and its series together. Counts come
   from one grouped query (`ParagraphsDao`).
 - **Book page** (`BookScreen`): cover (Kakuyomu gives one), title,
-  original title, author, site and status, a bar each for the
-  chapters read, translated and loaded, each out of the next (`_ChapterProgress`), Start/Continue reading with the chapter the
+  original title, author, site and status, a bar for the
+  chapters read, out of the translated ones (`ReadProgress`, which the
+  library's rows, covers and last read card show too; the bars for
+  translated and loaded are `TranslationProgressCard`, at the top of the
+  Translate tab), Start/Continue reading with the chapter the
   reader was left at, one Translate button (opens the Translate /
   Review / Assistant screen), the whole synopsis and tags (English once translated,
   with a switch back to the Japanese), and a menu (Check
@@ -578,21 +581,26 @@ The card above the Translate button plans the selection with the same
 and tokens a run will take without measuring any text.
 
 The run's percentage (`RunProgress`, services/streaming_progress.dart) is
-the expected tokens of the batches it is done with (translated or failed)
-plus a share of the running batch, against the expected
-tokens of all its batches; the book details count as an average batch, and
-it never goes back. The share compares the page text streamed so far
-(`TranslatedTextCounter`, turned into tokens with the target language's
-tokens per character) with the batch's estimate, corrected by what this
-run's finished batches wrote against theirs (`BatchProgressEstimator`,
-capped at 95%). While no text has arrived (the model thinks) the bar creeps
-by the clock, up to 30% of the batch, and the text then moves it over what
-is left. For providers that send tool arguments only at the end (Venice),
-it moves by elapsed time once a batch has shown how long one takes.
+the paragraphs done against all the paragraphs of the run, and it never goes
+back. A batch translated or failed counts whole. In the running one
+`TranslatedParagraphCounter` reads the `⟦n⟧` markers out of the answer as it
+streams: a paragraph is done when the next marker comes or its page ends.
+Those that went wrong are asked for again under the same numbers, so the bar
+goes on from where it stood. The book details and titles count nothing,
+unless the run has nothing else. While the model thinks the bar stands still.
+
+Some providers send a tool call only once it is complete (many of Venice's
+models), so all paragraphs come at the end. When a batch has shown that, the
+bar moves by the time the finished batches took per paragraph
+(`BatchTimeEstimator`), up to 95% of the batch.
 
 The finished run's card splits the tokens received into writing (the
 answers' tiktoken count) and thinking (what the provider counted beyond
-it, shown or hidden), so both are estimates.
+it, shown or hidden), so both are estimates. Its cost is what OpenRouter or
+Venice charged, as each answer reports it: `AIService` passes it to the
+run's zone (`GenerationCost`) for every request, unusable answers included,
+and `RunCost` (domain/run) adds it up. The prices in the model list come
+from the package's `ModelPrices`, filled when the list is fetched.
 
 ## 6. AI layer
 
@@ -732,15 +740,19 @@ translated is one page that says so and can translate them
 (`ReaderChapter.missing`, reader_missing_page.dart). In the last quarter of
 the chapter before it a notice offers to translate its first chapter, once
 while the reader is open (`_offerNextChapter`), unless a run or the queue has
-it already. With "Get the next chapter ready" on (`readsOnProvider`, prefs
+it already. A web novel has a page after its last chapter too
+(`ReaderBook.awaiting`, `_AwaitedPage`) when its site lists another or the
+story isn't finished (`chapterOnSiteProvider`): its button, or the notice when
+one is listed, has `NextChapters.request` load that chapter and translate it.
+With "Get the next chapter ready" on (`readsOnProvider`, prefs
 `reader_gets_next_chapter`, off by default), opening the last translated
 chapter instead has `NextChapters` (reader/presentation/next_chapter.dart)
 translate the next one, or first load it from the site when the book ends
 there. Such a run is `automatic` (`startTranslation`, `QueueItem`), so a
 notification comes only when it failed or was paused (`translationNotice`). It waits for a sync round first, so what another device made isn't made
-twice, and tries each chapter once while the reader is open. A chapter being
-loaded has a page at the book's end (`ReaderBook.awaiting`) that is never saved
-as the reading place. In the other chapters a paragraph without a translation
+twice, and tries each chapter once while the reader is open. The page
+at the book's end says how loading goes, and is never saved as the reading
+place. In the other chapters a paragraph without a translation
 shows its original in the muted colour (`ReaderTextBlock.untranslated`; the
 EPUB export does the same with the class `untranslated`). A book read as is (`readAsIsProvider`) is built
 from each chapter's original instead (`originalText`,
@@ -854,10 +866,31 @@ paragraphs ready to type in, saved with `replaceLines` against the text they
 were read from. It needs no model. Tapping a gray paragraph (or Translate in
 the selection panel) runs `translatePassagesAgain` on it.
 
-**Reading aloud** (`lib/features/listening`) is in beta: only builds with
-the beta feature `listening` have its button (`listeningInBuild`), and only
-for English translations. The `read_aloud` package makes the voice, in one of
-two ways. On the device it is Phonon, compressed (`deviceSpeechModel`);
+**Speaking** (`lib/features/dictation`) is in beta: only builds with
+the beta feature `dictation` have it (`dictationInBuild`).
+The `speech_input` package records and writes down English speech on the
+device, with a model of 141 MB (`dictationModel`) that is downloaded in
+Settings, App & Data (`DictationFilesNotifier`), into `dictation/` in the
+app's support folder. Only once it is there (`canDictateProvider`) do the
+microphones show: `WithDictation` gives one to the text fields that take
+sentences, and `ChatComposerStyle.actionFor` to the chats' fields. The text
+comes in at the cursor and is never sent by itself. The app has one
+`Dictation` (`dictationProvider`), so a second field takes over from the
+first, and it lets go of the model after a minute.
+The microphone on the voice's bar does send: `_askAloud`
+(reader_listening.dart) pauses the voice, takes the sentence it was at and
+the first and last paragraph of the page, and opens the selection panel with
+the question (`PanelSelection.spoken`), which goes straight on to the answer.
+`ExplainContext.fromDocument` then takes the whole page along (`heardOn`),
+with the original, and tells the model that the question was spoken and names
+may be misheard; `followUpPromptFor` has it look at the whole glossary for
+one, since `list_glossary` only finds what is spelled right. Going on with
+the book drops the question.
+The microphone permission and the plugins are in every build, beta or not.
+
+**Reading aloud** (`lib/features/listening`) works for English
+translations only: the reader has no button for it in other languages. The
+`read_aloud` package makes the voice, in one of two ways. On the device it is Phonon, compressed (`deviceSpeechModel`);
 `VoiceFilesNotifier` downloads its files (about 93 MB, checked by SHA-256) into `voices/` in the app's support folder,
 shared by accounts and left out of backups. Or a service makes it, OpenRouter
 or Venice, chosen in the Listen sheet apart from the provider that translates.
@@ -866,9 +899,8 @@ models, voices and prices come from its public lists (`onlineModelsProvider`).
 The choice, with the last voice at each service, and the speed are in prefs
 `listening_settings` (`ListeningSettings`), with the favorite voices and the
 names of those the user added: a file from Gradium's studio, which
-`VoiceFilesNotifier.addVoice` puts beside the downloaded ones. The EULA only names translating and
-the assistant as sending text to a provider: it has to name this too before
-the feature leaves beta.
+`VoiceFilesNotifier.addVoice` puts beside the downloaded ones. The EULA names both ways and
+what the second sends to the service.
 
 `BookListening` (listening/domain/book_listening.dart) holds no pages. It
 joins a chapter's blocks into one text (`ListeningText`), hands it to a
@@ -887,6 +919,15 @@ While a voice is tried (`tryVoice`) the book waits, paused at its sentence
 book goes on (`_remakes`). `getReady` loads the voice and waits at a sentence
 without a sound. Paused, every way to another sentence only moves where it
 waits (`_waitAt`), and the device makes that sentence meanwhile (`_makeSoon`).
+An answer of the AI in the reader's Ask panel has a Read aloud button while
+the voice is on (`ReadAnswerButton`, which finds the voice through
+`AnswerVoice` and so shows nowhere else). `BookListening.readAside` reads it
+as a sample is read, in the same voice played 6% slower and so lower
+(`VoiceOutput`), and the book goes on afterwards if it was being read.
+`spokenAnswer` makes the text: no Markdown, and the original's words by the
+reading beside them, in the passage's furigana or in the glossary, written in
+Latin letters. A word whose reading isn't known is left out.
+
 The device's voices take some hundred megabytes, so `BookListening` lets go of
 them when the voice is turned off, and once nothing was read for a minute, also
 with the app out of view; whatever is read next loads them again.
@@ -924,8 +965,8 @@ unless the sentence being read ends there anyway. "Back to where the voice
 was" then leads there, and going on starts from the page shown
 (`_toggleVoice`), whose first sentence is marked (`_findTopWords`).
 The voice's bar (`ListeningBar`) floats over the page for as long as the voice
-is on. The page scrolls under it (`_covered`, `_scrollPage`), and moves up by
-itself when the marked words would lie under it (`_liftForVoice`). A ring
+is on. The page stays still under it; the bar is dragged up or down instead, and
+its place is kept on the device (`listening_bar_place`). A ring
 round its play button tells when speech is made about as slowly as it is heard,
 or slower (`BookListening.keepsUp`).
 Pages the voice turns count as read. With the app out of view no frame is
@@ -943,7 +984,6 @@ Android's player keeps the app going; on iOS it pauses when the app goes out
 of view.
 
 ONNX Runtime needs iOS 16 and macOS 14, which sets the app's lowest versions.
-The plugins are in every build, beta or not.
 
 ## 9. Input and imports
 

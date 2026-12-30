@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../dictation/presentation/dictate_button.dart';
 import '../../../ai/presentation/chat_composer_style.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../domain/editor_chat.dart';
@@ -345,19 +346,23 @@ class _ProposalCardState extends State<_ProposalCard> {
         ],
       ),
       const SizedBox(height: 8),
-      TextField(
+      WithDictation(
         controller: _reason,
-        autofocus: true,
-        minLines: 1,
-        maxLines: 4,
-        textAlignVertical: TextAlignVertical.top,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _reject(),
-        decoration: InputDecoration(
-          hintText: 'Why? (optional)',
-          isDense: true,
-          contentPadding: ChatComposerStyle.densePadding,
-          border: const OutlineInputBorder(),
+        builder: (context, microphone) => TextField(
+          controller: _reason,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 4,
+          textAlignVertical: TextAlignVertical.top,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _reject(),
+          decoration: InputDecoration(
+            suffixIcon: microphone,
+            hintText: 'Why? (optional)',
+            isDense: true,
+            contentPadding: ChatComposerStyle.densePadding,
+            border: const OutlineInputBorder(),
+          ),
         ),
       ),
       const SizedBox(height: 8),

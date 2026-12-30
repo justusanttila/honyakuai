@@ -2,7 +2,7 @@
 title: AI Providers
 category: Help
 icon: hub
-order: 18
+order: 19
 ---
 
 <p>HonyakuAI works with <strong>16 AI providers</strong>, and with any server that speaks the OpenAI format, such as a model on your own computer. Choose one in <strong>Settings → Provider &amp; Model</strong>, paste its API key, and pick a model; <strong>Reload models</strong> fetches the provider's current list. <strong>Show more providers</strong> lists the less common ones.</p>
@@ -14,6 +14,7 @@ order: 18
 <ul>
   <li>Models with <strong>tool calling</strong> return translations in a fixed shape, which makes runs the most reliable. Models without it still work.</li>
   <li>Providers with a <strong>prompt cache</strong>, such as Anthropic, OpenAI, Gemini and DeepSeek, make the <a href="#translation-settings" data-doc-go="translation-settings">long conversation</a> much cheaper.</li>
+  <li>With OpenRouter and Venice, each model has its <strong>price</strong> under its name: US dollars per million tokens, for the text sent (in) and the text written (out). A range, such as $0.15–0.30, means the price changes with the hour. The other providers don't tell the app their prices.</li>
   <li>Thinking models get room to think in each request; how much depends on the context length.</li>
 </ul>
 

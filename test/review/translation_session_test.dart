@@ -117,12 +117,12 @@ void main() {
     );
     final phases = <GenerationPhase>[];
     var characters = 0;
-    var translated = 0;
+    var written = <int>{};
 
-    await withGenerationProgress((phase, chars, translatedChars) {
+    await withGenerationProgress((phase, chars, paragraphs) {
       if (phases.isEmpty || phases.last != phase) phases.add(phase);
       characters = chars;
-      translated = translatedChars;
+      written = paragraphs;
     }, () => translate(sessions, 0, 'こんにちは。'));
     await translate(sessions, 1, 'さようなら。');
 
@@ -132,8 +132,7 @@ void main() {
       GenerationPhase.writing,
     ]);
     expect(characters, greaterThanOrEqualTo(42));
-    // Only the page text counts, not the JSON or the glossary around it.
-    expect(translated, 'Hello.'.length);
+    expect(written, {1});
     final assistant = backend.requests[1].firstWhere(
       (m) => m.role == 'assistant',
     );

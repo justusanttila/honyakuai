@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../dictation/presentation/dictate_button.dart';
 import '../../paragraphs/domain/chapter_text.dart';
 import '../../reader/domain/reader_flags.dart';
 import '../domain/editor_tools.dart';
@@ -609,16 +610,20 @@ class _FlagNoteDialogState extends State<_FlagNoteDialog> {
                   style: const TextStyle(fontStyle: FontStyle.italic),
                 ),
               ),
-            TextField(
+            WithDictation(
               controller: _note,
-              autofocus: true,
-              minLines: 1,
-              maxLines: 4,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _save(),
-              decoration: const InputDecoration(
-                labelText: 'What seems off? (optional)',
-                border: OutlineInputBorder(),
+              builder: (context, microphone) => TextField(
+                controller: _note,
+                autofocus: true,
+                minLines: 1,
+                maxLines: 4,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _save(),
+                decoration: InputDecoration(
+                  suffixIcon: microphone,
+                  labelText: 'What seems off? (optional)',
+                  border: OutlineInputBorder(),
+                ),
               ),
             ),
           ],

@@ -43,12 +43,13 @@ import 'book_titles_jobs.dart';
 import 'book_navigation.dart';
 import 'book_providers.dart';
 import 'book_screen.dart';
+import 'chapter_progress.dart';
 import 'library_layout.dart';
 import 'read_button.dart';
 import 'shelves_ui.dart';
 
-/// The app's home: every series with its books and how far each is
-/// translated, ordered by recent reading or by title (see
+/// The app's home: every series with its books and how much of
+/// each is read, ordered by recent reading or by title (see
 /// [librarySortProvider]), the book read last at the top, and the ways to
 /// add books. A row of shelves ([ShelfBar]) narrows it to one shelf.
 ///
@@ -625,6 +626,7 @@ class _LastRead extends ConsumerWidget {
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final lastRead = ref.watch(lastReadProvider);
     final canRead = (counts?.stored ?? 0) > 0;
+    final progress = ReadProgress.of(book, counts);
     return Card(
       key: const Key('library-last-read'),
       color: theme.colorScheme.secondaryContainer,
@@ -652,6 +654,13 @@ class _LastRead extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium,
                     ),
+                    if (book.downloadState == null &&
+                        progress.readable > 0) ...[
+                      const SizedBox(height: 4),
+                      Text(progress.label!, style: theme.textTheme.bodySmall),
+                      const SizedBox(height: 6),
+                      _ReadBar(progress),
+                    ],
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
@@ -905,7 +914,26 @@ class _SeriesCard extends ConsumerWidget {
   }
 }
 
-/// A book in the library: its cover, title and how far it is translated.
+/// The thin bar for how much of a book is read.
+class _ReadBar extends StatelessWidget {
+  const _ReadBar(this.progress);
+
+  final ReadProgress progress;
+
+  @override
+  Widget build(BuildContext context) => LinearProgressIndicator(
+    minHeight: 3,
+    borderRadius: BorderRadius.circular(2),
+    // Seen on the last read book's card too, which has the usual track's
+    // color.
+    backgroundColor: Theme.of(
+      context,
+    ).colorScheme.onSurface.withValues(alpha: 0.15),
+    value: progress.share,
+  );
+}
+
+/// A book in the library: its cover, title and how much of it is read.
 class _BookRow extends ConsumerWidget {
   const _BookRow({
     required this.book,
@@ -933,9 +961,7 @@ class _BookRow extends ConsumerWidget {
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
     final running =
         ref.watch(activeRunProvider.select((run) => run?.bookId)) == book.id;
-    final translated = counts?.translated ?? 0;
-    final stored = counts?.stored;
-    final total = book.totalChapters ?? stored;
+    final progress = ReadProgress.of(book, counts);
     final inCloud = book.downloadState != null;
     final details = ref.watch(bookDetailsJobProvider(book.id));
     final detailsBusy = details?.busy ?? false;
@@ -951,11 +977,7 @@ class _BookRow extends ConsumerWidget {
               ? 'Details wait to be translated'
               : 'Translating the details',
         if (asIs) 'Read as is',
-        if (asIs && total != null) '$total chapters',
-        if (!asIs && total != null) '$translated of $total translated',
-        if (stored != null && book.totalChapters != null && stored < total!)
-          '$stored loaded',
-        if (counts == null && total == null) 'Not opened yet',
+        progress.label ?? 'Not opened yet',
       ],
     ];
     // The book shown beside the list in a split library.
@@ -1028,15 +1050,9 @@ class _BookRow extends ConsumerWidget {
                         ),
                       ],
                     ),
-                    if (!inCloud && !asIs && total != null && total > 0) ...[
+                    if (!inCloud && progress.readable > 0) ...[
                       const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: LinearProgressIndicator(
-                          minHeight: 3,
-                          value: (translated / total).clamp(0.0, 1.0),
-                        ),
-                      ),
+                      _ReadBar(progress),
                     ],
                   ],
                 ),
@@ -1115,8 +1131,8 @@ Future<void> _bookMenu(
   }
 }
 
-/// A book in the library's cover grid: its cover, a thin bar for how far
-/// it is translated, and its title. A right click, or a long press on a
+/// A book in the library's cover grid: its cover, a thin bar for how much
+/// of it is read, and its title. A right click, or a long press on a
 /// phone, opens the book's menu.
 class _BookTile extends ConsumerWidget {
   const _BookTile({required this.book, this.seriesItems, this.onSeriesAction});
@@ -1129,8 +1145,7 @@ class _BookTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final counts = ref.watch(chapterCountsProvider).value?[book.id];
-    final total = book.totalChapters ?? counts?.stored;
-    final translated = counts?.translated ?? 0;
+    final progress = ReadProgress.of(book, counts);
     final selected =
         LibrarySplit.active &&
         ref.watch(libraryPaneProvider) == BookPane(book.id);
@@ -1169,18 +1184,9 @@ class _BookTile extends ConsumerWidget {
                   ),
                 ],
               ),
-              if (!book.readAsIs &&
-                  book.downloadState == null &&
-                  total != null &&
-                  total > 0) ...[
+              if (book.downloadState == null && progress.readable > 0) ...[
                 const SizedBox(height: 4),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(2),
-                  child: LinearProgressIndicator(
-                    minHeight: 3,
-                    value: (translated / total).clamp(0.0, 1.0),
-                  ),
-                ),
+                _ReadBar(progress),
               ],
               const SizedBox(height: 6),
               Text(

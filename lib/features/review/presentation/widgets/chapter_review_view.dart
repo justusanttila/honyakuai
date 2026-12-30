@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 
+import '../../../dictation/presentation/dictate_button.dart';
 import '../../../../core/presentation/context_menu.dart';
 import '../../../../core/providers/ai_service_provider.dart';
 import '../../../../core/providers/database_provider.dart';

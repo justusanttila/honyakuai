@@ -416,6 +416,75 @@ void main() {
       listening.dispose();
     });
 
+    test('the book goes on after a text read in between, and only then if it '
+        'was being read', () async {
+      unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+      await settle();
+      unawaited(listening.readAside('a', 'A bell is a sign.'));
+      await settle();
+      expect(speech.said.last, 'A bell is a sign.');
+      expect(speech.log.last, endsWith('lower'));
+      expect(listening.aside, 'a');
+      expect(listening.words, isNull);
+      // Another one, before the first is over.
+      unawaited(listening.readAside('b', 'So is a horn.'));
+      await settle();
+      expect(listening.aside, 'b');
+      speech.speakNext();
+      await settle();
+      expect(listening.aside, isNull);
+      expect(listening.status, ListeningStatus.playing);
+      expect(speech.said.last, 'One came in.');
+      expect(speech.log.last, isNot(endsWith('lower')));
+
+      // Ended early it goes on too.
+      unawaited(listening.readAside('a', 'A bell is a sign.'));
+      await settle();
+      await listening.endAside();
+      await settle();
+      expect(listening.status, ListeningStatus.playing);
+      expect(speech.said.last, 'One came in.');
+
+      // Not when the text in between was paused.
+      unawaited(listening.readAside('a', 'A bell is a sign.'));
+      await settle();
+      listening.pause();
+      await listening.endAside();
+      await settle();
+      expect(listening.status, ListeningStatus.paused);
+      expect(listening.place, (chapter: 'c1', block: 2, offset: 0));
+
+      // Nor when the book was paused before.
+      unawaited(listening.readAside('a', 'A bell is a sign.'));
+      await settle();
+      speech.speakNext();
+      await settle();
+      expect(listening.status, ListeningStatus.paused);
+      expect(speech.said.last, 'A bell is a sign.');
+      listening.resume();
+      await settle();
+      expect(speech.said.last, 'One came in.');
+      await listening.stop();
+      await listening.readAside('a', 'A bell is a sign.');
+      expect(listening.isOn, isFalse);
+      listening.dispose();
+    });
+
+    test(
+      'the book stays paused when a text in between can not be read',
+      () async {
+        unawaited(listening.start((chapter: 'c1', block: 2, offset: 0)));
+        await settle();
+        speech.openError = StateError('gone');
+        await listening.readAside('a', 'A bell is a sign.');
+        await settle();
+        expect(listening.status, ListeningStatus.paused);
+        expect(listening.failed, isTrue);
+        expect(listening.place, (chapter: 'c1', block: 2, offset: 0));
+        listening.dispose();
+      },
+    );
+
     test('a voice tried before the first word is there keeps the place, and '
         'the buttons know it', () async {
       final loading = speech.opening = Completer();

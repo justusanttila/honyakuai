@@ -269,6 +269,7 @@ class BookListening extends ChangeNotifier {
   Future<void> getReady(ListeningPlace from, {bool page = false}) async {
     final run = ++_run;
     _tries = false;
+    _aside = null;
     _held = null;
     _message = null;
     _failed = false;
@@ -404,13 +405,46 @@ class BookListening extends ChangeNotifier {
   Future<void> tryVoice(String sample) {
     if (!_tries) _held = _current;
     _tries = true;
+    _aside = null;
+    _goesOnAfter = false;
     _current = null;
     _startsIn = null;
     _measureAgain();
     return _play((run) => _read(run, sample), sample: true);
   }
 
-  /// Whether a sample is read, rather than the book.
+  /// Reads [text], which isn't in the book, a little lower than the book is
+  /// read. The book waits meanwhile. Afterwards it goes on where it was if it
+  /// was being read, and stays paused if it wasn't. [id] tells the text from
+  /// others ([aside]).
+  Future<void> readAside(Object id, String text) async {
+    if (!_tries) {
+      // Without a place in the book there would be no way back to it.
+      if (_current == null) return;
+      _held = _current;
+      _goesOnAfter = isGoing;
+    }
+    _tries = true;
+    _aside = id;
+    _current = null;
+    _startsIn = null;
+    await _play((run) => _read(run, text, aside: true), sample: true);
+  }
+
+  /// What is read in between by [readAside], or null.
+  Object? get aside => _aside;
+  Object? _aside;
+
+  /// Whether the book goes on by itself once the text in between is over.
+  bool _goesOnAfter = false;
+
+  /// Ends the text in between, if one is read, as if it had been read to its
+  /// end. Paused, the book stays so too.
+  Future<void> endAside() async {
+    if (_aside != null) await endSample();
+  }
+
+  /// Whether a sample or a text in between is read, rather than the book.
   bool get isTrying => _tries;
   bool _tries = false;
 
@@ -436,6 +470,7 @@ class BookListening extends ChangeNotifier {
     final run = ++_run;
     if (!sample) {
       _tries = false;
+      _aside = null;
       _held = null;
     }
     _remakes = false;
@@ -488,8 +523,18 @@ class BookListening extends ChangeNotifier {
     _rateOf = null;
   }
 
-  Stream<SpokenSentence> _read(int run, String text, {int from = 0}) async* {
-    await for (final sentence in output.read(text, _chosen, from: from)) {
+  Stream<SpokenSentence> _read(
+    int run,
+    String text, {
+    int from = 0,
+    bool aside = false,
+  }) async* {
+    await for (final sentence in output.read(
+      text,
+      _chosen,
+      from: from,
+      lower: aside,
+    )) {
       if (run != _run) return;
       // What was still in memory says nothing about the device.
       if (sentence.madeIn > const Duration(milliseconds: 20)) {
@@ -571,6 +616,8 @@ class BookListening extends ChangeNotifier {
         _finish(
           next == null
               ? 'That was the end of the book.'
+              : next.isAwaited
+              ? 'That was the last chapter loaded.'
               : 'The next chapter is not translated yet.',
         );
       }
@@ -778,6 +825,7 @@ class BookListening extends ChangeNotifier {
     _remakes = true;
     // The end of a sample doesn't lead back to where the book was before.
     _tries = false;
+    _aside = null;
     _held = null;
     // While the voice still loads, it waits here once it has.
     if (_readying != _run) {
@@ -901,11 +949,14 @@ class BookListening extends ChangeNotifier {
   }
 
   /// Nothing is read any more, or, with [goesBack] after a sample, the book
-  /// is paused where it was.
+  /// is paused where it was. After a text in between it goes on, unless that
+  /// was paused.
   void _end({String? message, bool failed = false, bool goesBack = false}) {
     final held = goesBack ? _held : null;
+    final goesOn = _aside != null && _goesOnAfter && isGoing && !failed;
     _held = null;
     _tries = false;
+    _aside = null;
     _remakes = held != null;
     _watch?.cancel();
     _watch = null;
@@ -918,7 +969,8 @@ class BookListening extends ChangeNotifier {
     _message = message;
     _failed = failed;
     _status = held == null ? ListeningStatus.off : ListeningStatus.paused;
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    held != null && goesOn ? resume() : notifyListeners();
   }
 
   /// Waits until nothing plays.

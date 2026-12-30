@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +27,7 @@ import '../../data/models/translation_batch.dart';
 import '../../data/models/translation_session.dart';
 import '../../domain/run/batch_planner.dart';
 import '../../domain/run/batch_retry_policy.dart';
+import '../../domain/run/run_cost.dart';
 import '../../domain/services/translation_orchestrator.dart';
 import '../../domain/services/streaming_progress.dart';
 import '../../domain/services/translation_progress_tracker.dart';
@@ -147,6 +149,9 @@ class TranslationRunStats {
   /// provider counted beyond the answer.
   int get thinkingTokens => receivedTokens - writingTokens;
 
+  /// What the provider charged for the run, when it says.
+  final RunCost? cost;
+
   final int completedBatches;
   final int totalBatches;
   final bool wasStopped;
@@ -156,6 +161,7 @@ class TranslationRunStats {
     required this.sentTokens,
     required this.receivedTokens,
     this.writtenTokens = 0,
+    this.cost,
     required this.completedBatches,
     required this.totalBatches,
     this.wasStopped = false,

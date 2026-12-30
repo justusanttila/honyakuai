@@ -1,0 +1,190 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:speech_input/speech_input.dart';
+
+import '../../../core/presentation/app_snack_bar.dart';
+import '../../../services/app_logger.dart';
+import '../dictation_beta.dart';
+import '../dictation_providers.dart';
+
+/// Records for [owner] and gives back what was said. Null when there is
+/// nothing to go on with, which the user is told unless they cancelled it.
+Future<String?> dictate(
+  Dictation dictation,
+  Object owner,
+  Snacks snacks,
+) async {
+  try {
+    final text = await dictation.record(owner);
+    if (text != '') return text;
+    snacks.info('No speech was heard.');
+  } on MicrophoneDenied {
+    snacks.warning(
+      'To speak, allow HonyakuAI to use the microphone in the device’s '
+      'settings.',
+    );
+  } on PlatformException catch (e, st) {
+    AppLogger().e('The microphone failed', error: e, stackTrace: st);
+    snacks.error('The microphone could not be used: ${e.message ?? e.code}');
+  } catch (e, st) {
+    AppLogger().e('Dictation failed', error: e, stackTrace: st);
+    snacks.error('What you said could not be written down: $e');
+  }
+  return null;
+}
+
+/// Puts [text] where the cursor is in [controller], or in place of the
+/// selected words, with a space to the words around it.
+void insertSpoken(TextEditingController controller, String text) {
+  final value = controller.value;
+  final at = value.selection.isValid
+      ? value.selection
+      : TextSelection.collapsed(offset: value.text.length);
+  final before = at.textBefore(value.text);
+  final after = at.textAfter(value.text);
+  final spoken = [
+    if (before.isNotEmpty && !RegExp(r'[\s“‘"(\[]$').hasMatch(before)) ' ',
+    text,
+    if (RegExp(r'^[\p{L}\p{N}“‘(\[]', unicode: true).hasMatch(after)) ' ',
+  ].join();
+  controller.value = TextEditingValue(
+    text: '$before$spoken$after',
+    selection: TextSelection.collapsed(offset: before.length + spoken.length),
+  );
+}
+
+/// Gives a text field the button that writes in it what is said, or null
+/// while the app can't do that.
+class WithDictation extends StatelessWidget {
+  const WithDictation({
+    super.key,
+    required this.controller,
+    required this.builder,
+  });
+
+  final TextEditingController controller;
+  final Widget Function(BuildContext context, Widget? button) builder;
+
+  @override
+  Widget build(BuildContext context) => !dictationInBuild
+      ? builder(context, null)
+      : Consumer(
+          builder: (context, ref, _) => builder(
+            context,
+            ref.watch(canDictateProvider)
+                ? DictateButton(controller: controller)
+                : null,
+          ),
+        );
+}
+
+/// Records on the first tap. On the second the text comes into the field,
+/// to be looked over before it is sent or saved.
+class DictateButton extends ConsumerStatefulWidget {
+  const DictateButton({super.key, required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  ConsumerState<DictateButton> createState() => _DictateButtonState();
+}
+
+class _DictateButtonState extends ConsumerState<DictateButton> {
+  late final Dictation _dictation = ref.read(dictationProvider);
+
+  @override
+  void dispose() {
+    final dictation = _dictation;
+    // The button of another field may be listening, and can't be told while
+    // the tree is taken down.
+    unawaited(Future.microtask(() => dictation.cancelFor(this)));
+    super.dispose();
+  }
+
+  Future<void> _press() async {
+    if (identical(_dictation.owner, this)) return _dictation.finish();
+    final controller = widget.controller;
+    final text = await dictate(_dictation, this, Snacks.of(context));
+    if (text != null && mounted) insertSpoken(controller, text);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _dictation,
+    builder: (context, _) {
+      final status = identical(_dictation.owner, this)
+          ? _dictation.status
+          : DictationStatus.idle;
+      return IconButton(
+        key: const Key('dictate'),
+        tooltip: dictationTooltip(status),
+        constraints: const BoxConstraints.tightFor(width: 44, height: 48),
+        padding: EdgeInsets.zero,
+        onPressed: status == DictationStatus.writing ? null : _press,
+        icon: DictationIcon(
+          status: status,
+          level: _dictation.level,
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
+        ),
+      );
+    },
+  );
+}
+
+String dictationTooltip(DictationStatus status) => switch (status) {
+  DictationStatus.idle => 'Speak',
+  DictationStatus.starting || DictationStatus.recording => 'Done speaking',
+  DictationStatus.writing => 'Writing it down…',
+};
+
+/// A microphone, which turns into a red stop button that swells with the
+/// voice it hears, and then into a ring while the text is made.
+class DictationIcon extends StatelessWidget {
+  const DictationIcon({
+    super.key,
+    required this.status,
+    required this.level,
+    required this.color,
+  });
+
+  final DictationStatus status;
+  final ValueListenable<double> level;
+  final Color color;
+
+  static const _red = Color(0xFFE5533D);
+
+  @override
+  Widget build(BuildContext context) => switch (status) {
+    DictationStatus.idle => Icon(Icons.mic_none, color: color),
+    DictationStatus.starting => Icon(Icons.mic, color: color),
+    DictationStatus.recording => SizedBox.square(
+      dimension: 40,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          ValueListenableBuilder(
+            valueListenable: level,
+            builder: (_, level, _) => AnimatedContainer(
+              duration: const Duration(milliseconds: 100),
+              width: 26 + 14 * level,
+              height: 26 + 14 * level,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _red.withValues(alpha: 0.25),
+              ),
+            ),
+          ),
+          const Icon(Icons.stop, color: _red),
+        ],
+      ),
+    ),
+    DictationStatus.writing => SizedBox.square(
+      dimension: 20,
+      child: CircularProgressIndicator(strokeWidth: 2, color: color),
+    ),
+  };
+}

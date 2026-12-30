@@ -10,23 +10,28 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:read_aloud/read_aloud.dart' show splitSentences;
+import 'package:speech_input/speech_input.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 
 import '../../../core/platform/volume_keys.dart';
+import '../../../core/providers/ai_service_provider.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
 import '../../books/presentation/book_cover.dart';
 import '../../books/presentation/book_navigation.dart';
+import '../../dictation/dictation_beta.dart';
+import '../../dictation/dictation_providers.dart';
+import '../../dictation/presentation/dictate_button.dart';
 import '../../listening/data/phone_player.dart';
 import '../../listening/domain/book_listening.dart';
 import '../../listening/domain/listening_text.dart';
 import '../../listening/domain/pronunciations.dart';
-import '../../listening/listening_beta.dart';
 import '../../listening/listening_providers.dart';
 import '../../listening/presentation/listening_bar.dart';
 import '../../listening/presentation/listening_sheet.dart';
 import '../../listening/presentation/movable_bar.dart';
 import '../../listening/presentation/pronunciation_dialog.dart';
+import '../../listening/presentation/read_answer_button.dart';
 import '../../books/data/book_image_store.dart';
 import '../../books/presentation/book_providers.dart';
 import '../../review/domain/selected_place.dart';
@@ -925,7 +930,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     if ((page + _per) * 4 < count * 3) return;
     final next = book.chapters[_chapter + 1].missing.firstOrNull;
     // One still downloading may well be translated.
-    if (next == null || next.downloading || next.awaited) return;
+    if (next == null || next.downloading) return;
+    if (next.awaited) return _offerToLoad(next);
     // It is on its way, unless that failed.
     if (ref.read(readsOnProvider) &&
         !ref
@@ -970,6 +976,36 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     );
   }
 
+  /// The same for a chapter the novel's site has and the book doesn't.
+  void _offerToLoad(MissingChapter next) {
+    if (ref.read(chapterOnSiteProvider(widget.bookId)).value !=
+        ChapterOnSite.listed) {
+      return;
+    }
+    // It is on its way, or its page says why it isn't.
+    if (ref.read(readsOnProvider) ||
+        ref.read(nextChaptersProvider).containsKey(widget.bookId) ||
+        !_offered.add(next.key)) {
+      return;
+    }
+    final original = _book!.original;
+    final snacks = Snacks.of(_pageAreaKey.currentContext ?? context);
+    snacks.show(
+      'The next chapter is not loaded yet.',
+      atBottom: true,
+      duration: const Duration(seconds: 10),
+      actionLabel: original ? 'Load' : 'Load and translate',
+      onAction: () {
+        if (!mounted) return;
+        unawaited(
+          ref
+              .read(nextChaptersProvider.notifier)
+              .request(widget.bookId, after: next.chapterIndex - 1),
+        );
+      },
+    );
+  }
+
   /// The place [_readOn] last looked at.
   Object? _readOnAt;
 
@@ -999,23 +1035,31 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     });
   }
 
-  /// Gets [next] loaded or translated, null standing for a chapter the book
-  /// doesn't have yet.
+  /// Gets [next] loaded or translated. It is null, or the page at the end,
+  /// for a chapter the book doesn't have yet.
   void _getReady(ReaderChapter? next) {
     final chapters = ref.read(nextChaptersProvider.notifier);
     final missing = next?.missing.firstOrNull;
-    if (next == null) {
+    if (next == null || next.isAwaited) {
       unawaited(chapters.load(widget.bookId));
-    } else if (missing != null && !missing.downloading && !missing.awaited) {
+    } else if (missing != null && !missing.downloading) {
       unawaited(chapters.translate(widget.bookId, missing.chapterIndex));
     }
   }
 
-  /// The stored book with the page at its end for a chapter being loaded.
+  /// The stored book with the page at its end for a chapter being loaded, or
+  /// one that can be: a web novel read to the last chapter here goes on on
+  /// its site.
   ReaderBook _withAwaited(ReaderBook stored) {
-    final awaited = ref.watch(
+    final loading = ref.watch(
       nextChaptersProvider.select((chapters) => chapters[widget.bookId]?.after),
     );
+    final onSite = ref.watch(chapterOnSiteProvider(widget.bookId)).value;
+    final awaited =
+        loading ??
+        (onSite == null || stored.isEmpty || stored.chapters.last.isMissing
+            ? null
+            : stored.lastIndex);
     if (awaited == null) return stored;
     // Made once, as a new one is taken for a change to the book.
     final made = _awaiting;
@@ -1343,6 +1387,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   }
 
   void _dropPicked() {
+    _endAnswer();
     _picked = null;
     _pickedRanges = const [];
     _held = false;
@@ -1442,6 +1487,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// The panel starts to slide away: the page comes down with it, and takes
   /// taps again at once.
   void _panelLeaves() {
+    _endAnswer();
     // The menu by the words doesn't move along.
     ContextMenuController.removeAny();
     setState(() {
@@ -1979,7 +2025,14 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         ? chapter.isDownloading
               ? 'Downloading'
               : chapter.isAwaited
-              ? 'Loading'
+              ? ref.watch(
+                      nextChaptersProvider.select(
+                        (chapters) =>
+                            chapters[widget.bookId]?.isLoading ?? false,
+                      ),
+                    )
+                    ? 'Loading'
+                    : 'Not loaded'
               : 'Not translated'
         : 'Chapter ${_ordinal(book, _chapter)} of '
               '${_ordinal(book, book.chapters.length - 1)}'
@@ -2297,24 +2350,27 @@ class _ReaderViewState extends ConsumerState<ReaderView>
               },
               child: Theme(
                 data: colors.panelTheme,
-                child: SelectionPanel(
-                  key: _panelKey,
-                  boxKey: _panelBoxKey,
-                  bookId: widget.bookId,
-                  selection: picked,
-                  focusNode: _panelFocus,
-                  onHold: () => setState(_holdSelection),
-                  onExpanded: _panelGrew,
-                  onScrollPage: _scrollPage,
-                  onPageLetGo: _letPageGo,
-                  onClosing: _panelLeaves,
-                  onClosed: _panelClosed,
-                  onTranslate: _translateSelection,
-                  onReview: _openInReview,
-                  openAssistant: () => BookRoutes.openWork(
-                    context,
-                    widget.bookId,
-                    tab: assistantTabIndex,
+                child: AnswerVoice(
+                  notifier: _listening,
+                  child: SelectionPanel(
+                    key: _panelKey,
+                    boxKey: _panelBoxKey,
+                    bookId: widget.bookId,
+                    selection: picked,
+                    focusNode: _panelFocus,
+                    onHold: () => setState(_holdSelection),
+                    onExpanded: _panelGrew,
+                    onScrollPage: _scrollPage,
+                    onPageLetGo: _letPageGo,
+                    onClosing: _panelLeaves,
+                    onClosed: _panelClosed,
+                    onTranslate: _translateSelection,
+                    onReview: _openInReview,
+                    openAssistant: () => BookRoutes.openWork(
+                      context,
+                      widget.bookId,
+                      tab: assistantTabIndex,
+                    ),
                   ),
                 ),
               ),
@@ -2403,6 +2459,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
               ? _AwaitedPage(
                   bookId: widget.bookId,
                   chapter: chapter.missing.first,
+                  original: _book!.original,
                   colors: colors,
                 )
               : _MissingPage(

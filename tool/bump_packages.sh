@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ALL="multi_provider_ai conversation_ui drift_row_sync encrypted_sync anttila_updater account_databases read_aloud"
+ALL="multi_provider_ai conversation_ui drift_row_sync encrypted_sync anttila_updater account_databases read_aloud speech_input"
 names="${*:-$ALL}"
 
 for name in $names; do

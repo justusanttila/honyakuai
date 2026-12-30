@@ -14,11 +14,13 @@ import '../../../services/work_notices.dart';
 import '../../account/account_providers.dart';
 import '../../account/domain/library_sync.dart';
 import '../../books/domain/book_details_service.dart';
+import '../../books/presentation/book_providers.dart';
 import '../../follow/domain/followed_novel.dart';
 import '../../input/domain/syosetu/chapter_numbers.dart';
 import '../../translation/presentation/providers/translation_queue_provider.dart';
 import '../../translation/presentation/providers/translation_state_provider.dart';
 import '../../translation/presentation/providers/web_novel_imports.dart';
+import 'reader_providers.dart';
 
 /// Whether opening the last translated chapter of a book gets the next one
 /// ready: loaded from its site when it isn't here yet, and translated. Off
@@ -59,16 +61,68 @@ class ReadsOnSwitch extends ConsumerWidget {
   );
 }
 
+/// What is known of the chapter after the last one a book has here.
+enum ChapterOnSite {
+  /// The novel's site had it when last asked.
+  listed,
+
+  /// The story goes on, so there may be one by now.
+  possible,
+}
+
+/// Whether a book's site has a chapter after the last one here. Null for a
+/// book file, for a story read to its end, and while a book's own chapters
+/// are still coming from the cloud.
+final chapterOnSiteProvider = FutureProvider.autoDispose
+    .family<ChapterOnSite?, String>((ref, bookId) async {
+      if (!isWebNovelId(bookId)) return null;
+      // Only what the answer rests on, not each time the book is touched.
+      ref.watch(
+        bookProvider(bookId).select(
+          (book) => (
+            book.value?.sourceUrl,
+            book.value?.totalChapters,
+            book.value?.storyStatus,
+            book.value?.downloadState,
+          ),
+        ),
+      );
+      ref.watch(
+        readerBookProvider(bookId).select((book) => book.value?.lastIndex),
+      );
+      final db = ref.watch(databaseProvider);
+      final book = await db.booksDao.getBook(bookId);
+      if (book == null || novelOf(book) == null || book.downloadState != null) {
+        return null;
+      }
+      final held = await HeldChapters.of(db, bookId);
+      if (held == null) return null;
+      if ((held.listed ?? 0) > held.last) return ChapterOnSite.listed;
+      return switch (book.storyStatus) {
+        'finished' || 'short story' => null,
+        _ => ChapterOnSite.possible,
+      };
+    });
+
 /// The chapter after the last one a book has here, on its way from the
 /// novel's site.
 class AwaitedChapter {
-  const AwaitedChapter({required this.after, this.error});
+  const AwaitedChapter({
+    required this.after,
+    this.error,
+    this.isThereNone = false,
+  });
 
   /// The place in the book of the last chapter it had, from 0.
   final int after;
 
   /// Why it could not be loaded; null while it loads.
   final String? error;
+
+  /// Whether the user had the site asked and it has no such chapter yet.
+  final bool isThereNone;
+
+  bool get isLoading => error == null && !isThereNone;
 }
 
 /// The chapters being loaded for the reader, by book. A novel whose site
@@ -90,6 +144,10 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
   final _translated = <(String, int)>{};
   final _loadedAfter = <(String, int)>{};
   final _loading = <String>{};
+
+  /// The books whose next chapter the user asked for: they are told how that
+  /// goes, whatever comes of it.
+  final _asked = <String>{};
 
   /// The books with a chapter about to be translated, before that shows.
   final _starting = <String>{};
@@ -114,8 +172,13 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
   }
 
   /// Translates the chapter at [chapterIndex] of [bookId], title and all,
-  /// unless that is under way.
-  Future<void> translate(String bookId, int chapterIndex) async {
+  /// unless that is under way. When the user [asked] for it, its end is
+  /// announced like that of any other translation.
+  Future<void> translate(
+    String bookId,
+    int chapterIndex, {
+    bool asked = false,
+  }) async {
     if (!_translated.add((bookId, chapterIndex))) return;
     _starting.add(bookId);
     try {
@@ -136,7 +199,7 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
             bookId: bookId,
             chapterIndices: [chapterIndex],
             first: true,
-            automatic: true,
+            automatic: !asked,
           );
       if (problem != null) {
         AppLogger().w('Next chapter: $problem');
@@ -190,9 +253,13 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
         );
   }
 
-  /// Tries again to load the chapter that failed.
-  Future<void> retry(String bookId) {
+  /// The user wants the chapter after the one at [after], the last one here:
+  /// loads and translates it as [load] does, also when that failed or found
+  /// nothing before, and shows how it goes from the start.
+  Future<void> request(String bookId, {required int after}) {
+    _asked.add(bookId);
     _loadedAfter.removeWhere((tried) => tried.$1 == bookId);
+    _show(bookId, AwaitedChapter(after: after));
     return load(bookId);
   }
 
@@ -214,16 +281,20 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
       }
       // Otherwise the site may have one by now, but only it can tell.
       final known = (before.listed ?? 0) > before.last;
-      if (!known && book.storyStatus == 'finished') return;
-      _show(bookId, known ? AwaitedChapter(after: before.lastIndex) : null);
+      // Looked at anew each time, as the user may ask while it is looked for.
+      bool shows() => known || _asked.contains(bookId);
+      if (!shows() && book.storyStatus == 'finished') return;
+      _show(bookId, shows() ? AwaitedChapter(after: before.lastIndex) : null);
 
       void failed(String error) {
         AppLogger().w('Could not load the next chapter of $bookId: $error');
         _show(
           bookId,
-          known ? AwaitedChapter(after: before.lastIndex, error: error) : null,
+          shows()
+              ? AwaitedChapter(after: before.lastIndex, error: error)
+              : null,
         );
-        if (known) {
+        if (shows()) {
           _sayFailed('The next chapter was not loaded', error);
         }
       }
@@ -273,7 +344,12 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
           } else if (job?.result?.missingEpisodes.isNotEmpty ?? false) {
             failed('The site did not give the chapter.');
           } else {
-            _show(bookId, null);
+            _show(
+              bookId,
+              _asked.contains(bookId)
+                  ? AwaitedChapter(after: before.lastIndex, isThereNone: true)
+                  : null,
+            );
           }
           return;
         }
@@ -299,7 +375,9 @@ class NextChapters extends StateNotifier<Map<String, AwaitedChapter>> {
     }
     if (!mounted) return;
     if (again) return load(bookId);
-    if (arrived != null) await translate(bookId, arrived);
+    final asked = _asked.remove(bookId);
+    if (state[bookId]?.isLoading ?? false) _show(bookId, null);
+    if (arrived != null) await translate(bookId, arrived, asked: asked);
   }
 
   /// How long a sync round may hold the next chapter up.

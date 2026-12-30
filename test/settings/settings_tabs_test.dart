@@ -3,15 +3,19 @@ import 'package:drift/native.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:honyakuai/core/beta.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
+import 'package:honyakuai/features/dictation/dictation_providers.dart';
 import 'package:honyakuai/features/settings/presentation/sampling_page.dart';
 import 'package:honyakuai/features/settings/presentation/screens/settings_screen.dart';
 import 'package:honyakuai/features/translation/presentation/providers/novel_search.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../dictation/fake_dictation.dart';
 
 void main() {
   late SharedPreferences prefs;
@@ -37,6 +41,7 @@ void main() {
           sharedPreferencesProvider.overrideWithValue(prefs),
           databaseProvider.overrideWithValue(db),
           storeBuildProvider.overrideWithValue(storeBuild),
+          ...FakeDictation().overrides(downloaded: false),
         ],
         child: MaterialApp(
           home: Consumer(
@@ -56,6 +61,35 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(Duration.zero);
   }
+
+  testWidgets('the speech model is downloaded and deleted in App & Data, in '
+      'beta', (tester) async {
+    addTearDown(() => betaForTesting = null);
+    Future<void> open() async {
+      await pumpSettings(tester);
+      await tester.tap(find.byKey(const Key('settings-tab-app')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    betaForTesting = {'listening'};
+    await open();
+    expect(find.textContaining('Speaking'), findsNothing);
+    await unmount(tester);
+
+    betaForTesting = {'dictation'};
+    await open();
+    expect(find.text('Speaking (beta)'), findsOneWidget);
+    await tester.tap(find.text('Download the speech model (141 MB)'));
+    await tester.pump();
+    expect(find.text('Downloading, 25%'), findsOneWidget);
+    (ref.read(dictationFilesProvider.notifier) as FakeDictationFiles).arrive();
+    await tester.pump();
+    await tester.tap(find.text('Delete the speech model'));
+    await tester.pump();
+    expect(find.text('Download the speech model (141 MB)'), findsOneWidget);
+    await unmount(tester);
+  });
 
   testWidgets('the AI tab holds the AI settings and App & Data the rest, '
       'with no log export or update check', (tester) async {

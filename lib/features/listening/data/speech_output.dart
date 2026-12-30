@@ -19,11 +19,12 @@ abstract class SpeechOutput {
   });
 
   /// The sentences of [text] from [from] on as they are made, in the voice
-  /// last opened.
+  /// last opened, or with [lower] in one a little deeper.
   Stream<SpokenSentence> read(
     String text,
     ListeningSettings settings, {
     int from = 0,
+    bool lower = false,
   });
 
   /// Plays [sentences] to the end, or until [stop]. [onStart] is called as
@@ -152,13 +153,33 @@ class VoiceOutput implements SpeechOutput {
     String text,
     ListeningSettings settings, {
     int from = 0,
-  }) => _reader!.read(
-    text,
-    voice: settings.service == null
-        ? settings.voice
-        : settings.onlineVoice!.voice.id,
-    speed: settings.speed,
-    from: from,
+    bool lower = false,
+  }) {
+    final sentences = _reader!.read(
+      text,
+      voice: settings.service == null
+          ? settings.voice
+          : settings.onlineVoice!.voice.id,
+      speed: settings.speed,
+      from: from,
+    );
+    return lower ? sentences.map(_lowered) : sentences;
+  }
+
+  /// How much lower: enough to tell it from the story, and still the same
+  /// voice.
+  static const _lower = 0.94;
+
+  /// Played that much slower, the same audio is that much lower.
+  static SpokenSentence _lowered(SpokenSentence sentence) => SpokenSentence(
+    start: sentence.start,
+    end: sentence.end,
+    audio: SpeechAudio(
+      sentence.audio.samples,
+      (sentence.audio.sampleRate * _lower).round(),
+    ),
+    pauseAfter: sentence.pauseAfter,
+    madeIn: sentence.madeIn,
   );
 
   @override

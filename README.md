@@ -24,6 +24,8 @@ public release is coming soon: see
   retries.
 - **A reader:** full screen pages with themes, bookmarks and search, and an
   Ask panel that explains or fixes the words you select.
+- **Listening:** English translations read aloud, by a voice on your device
+  that works offline, or by one from OpenRouter or Venice.
 - **Review and editing:** notes on doubtful passages, edits by hand, and an
   assistant whose changes you approve first.
 - **A library:** series, shelves, a translation queue, and a chat that finds

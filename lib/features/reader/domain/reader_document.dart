@@ -249,8 +249,8 @@ class MissingChapter {
     this.downloading = false,
   }) : awaited = false;
 
-  /// The chapter at [chapterIndex], after the last one here, while it is
-  /// loaded from the novel's site.
+  /// The chapter at [chapterIndex], after the last one here, which is to come
+  /// from the novel's site.
   const MissingChapter.awaited({required this.chapterIndex})
     : id = 0,
       title = '',
@@ -266,7 +266,10 @@ class MissingChapter {
   final bool awaited;
 
   int get number => chapterIndex + 1;
-  String get key => 'c$id';
+
+  /// One that isn't in the book has its place in the key, so that the page
+  /// for the chapter after it isn't taken for the same.
+  String get key => awaited ? 'after${chapterIndex - 1}' : 'c$id';
 }
 
 /// A chapter of the open book. The book lists every chapter without its text
@@ -335,7 +338,7 @@ class ReaderChapter {
   /// Whether the page stands for a chapter still on its way here.
   bool get isDownloading => isMissing && missing.first.downloading;
 
-  /// Whether the page stands for a chapter being loaded from its site.
+  /// Whether the page stands for a chapter to be loaded from its site.
   bool get isAwaited => isMissing && missing.first.awaited;
 
   /// The first block of paragraph [number], or of the nearest one before it
@@ -360,6 +363,7 @@ class ReaderBook {
     required this.title,
     required List<ReaderChapter> chapters,
     this.original = false,
+    this.lastIndex,
   }) : chapters = List.unmodifiable(chapters);
 
   final String title;
@@ -371,13 +375,17 @@ class ReaderBook {
   /// no translation to review, flag or discuss.
   final bool original;
 
+  /// The place in the book of its last chapter, from 0, also when there is
+  /// nothing in it to read.
+  final int? lastIndex;
+
   bool get isEmpty => chapters.isEmpty;
 
   /// Whether no chapter has anything to read yet.
   late final bool nothingToRead = chapters.every((c) => c.isMissing);
 
   /// The book with a page at its end for the chapter at [chapterIndex],
-  /// which is being loaded; the book as it is once it has that chapter.
+  /// which is to be loaded; the book as it is once it has that chapter.
   ReaderBook awaiting(int chapterIndex) {
     if (isEmpty) return this;
     final last = chapters.last;
@@ -386,6 +394,7 @@ class ReaderBook {
     return ReaderBook(
       title: title,
       original: original,
+      lastIndex: lastIndex,
       chapters: [
         ...chapters,
         ReaderChapter.missing([

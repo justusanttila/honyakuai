@@ -95,7 +95,7 @@ void main() {
     await pump(tester, const BookScreen(bookId: 'book'), seed: seedBook);
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('I Was Reincarnated'), findsWidgets);
-    expect(find.textContaining('0 of 240'), findsOneWidget);
+    expect(find.text('240 chapters in all'), findsOneWidget);
     expect(find.text('Start reading'), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pump(const Duration(milliseconds: 100));

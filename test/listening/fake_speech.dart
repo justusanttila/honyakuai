@@ -51,11 +51,12 @@ class FakeSpeech implements SpeechOutput {
     String text,
     ListeningSettings settings, {
     int from = 0,
+    bool lower = false,
   }) async* {
     final voice = settings.service == null
         ? settings.voice
         : settings.onlineVoice!.voice.id;
-    log.add('read $voice ${settings.speed}');
+    log.add('read $voice ${settings.speed}${lower ? ' lower' : ''}');
     final sentences = [
       for (final sentence in splitSentences(text.substring(from)))
         TextSentence(

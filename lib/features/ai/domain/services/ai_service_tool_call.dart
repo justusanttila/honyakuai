@@ -49,17 +49,18 @@ extension AIServiceToolCall on AIService {
       '(${messages.length} messages)',
     );
 
-    progress?.call(GenerationPhase.waiting, 0, 0);
+    progress?.call(GenerationPhase.waiting, 0, const {});
     var textCharacters = 0;
     var argumentCharacters = 0;
     // One counter per tool call, so pieces of two calls never mix.
-    final translated = <int, TranslatedTextCounter>{};
-    int translatedCharacters() =>
-        translated.values.fold(0, (sum, counter) => sum + counter.characters);
+    final translated = <int, TranslatedParagraphCounter>{};
+    Set<int> paragraphs() => {
+      for (final counter in translated.values) ...counter.finished,
+    };
     void writing() => progress?.call(
       GenerationPhase.writing,
       textCharacters + argumentCharacters,
-      translatedCharacters(),
+      paragraphs(),
     );
     try {
       final mpa.ToolTurn turn;
@@ -74,11 +75,8 @@ extension AIServiceToolCall on AIService {
                 textCharacters += text.length;
                 writing();
               },
-              onThinking: (_) => progress?.call(
-                GenerationPhase.thinking,
-                0,
-                translatedCharacters(),
-              ),
+              onThinking: (_) =>
+                  progress?.call(GenerationPhase.thinking, 0, paragraphs()),
               onToolCallStarted: writing,
               onToolArguments: (characters) {
                 argumentCharacters = characters;
@@ -86,7 +84,10 @@ extension AIServiceToolCall on AIService {
               },
               onToolArgumentsDelta: (delta) {
                 translated
-                    .putIfAbsent(delta.callIndex, TranslatedTextCounter.new)
+                    .putIfAbsent(
+                      delta.callIndex,
+                      TranslatedParagraphCounter.new,
+                    )
                     .add(delta.text);
               },
               cancelToken: cancelToken,
@@ -113,14 +114,23 @@ extension AIServiceToolCall on AIService {
           cancelToken: cancelToken,
         );
       }
+      _zoneCost()?.call(turn.cost);
       _zoneWritten()?.call(countWrittenTokens(turn));
       return turn;
-    } on mpa.ProviderInterruptedFailure catch (e) {
+    } on mpa.ToolFailure catch (e) {
+      // The answer is of no use, but it is charged all the same.
+      _zoneCost()?.call(double.tryParse(e.context['cost'] ?? ''));
+      if (e is! mpa.ProviderInterruptedFailure) rethrow;
       // Overloaded mid-answer, a stream closed early or a dropped
       // connection: nothing was wrong with the request, so wait and retry.
-      throw ProviderTemporaryError('${provider.name} broke off its answer: ${e.message}');
+      throw ProviderTemporaryError(
+        '${provider.name} broke off its answer: ${e.message}',
+      );
     } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) rethrow;
+      if (e.type == DioExceptionType.cancel) {
+        _zoneCost()?.call(null);
+        rethrow;
+      }
       throw await handleApiError(e, provider);
     }
   }

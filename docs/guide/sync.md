@@ -2,13 +2,13 @@
 title: Sync
 category: Your Data
 icon: sync
-order: 17
+order: 18
 ---
 
 <p>Sync keeps your library the same on all your devices, such as your phone and your computer, through your <strong>anttila.dev account</strong>: the same account Slugger and ChapterAI use. It needs an <strong>Anttila Sync</strong> subscription, €9 a year for every anttila.dev app on the account, with the first 7 days free; see <a href="#sync-plan" data-doc-go="sync-plan">Free Version &amp; Sync</a>.</p>
 
 <h3>What Syncs</h3>
-<p>Your series and shelves, books, translations, glossaries and pictures, with the review notes, bookmarks, chapter summaries, the place you were reading and which novels you follow. Your API keys, the app's settings and your chats with the AI stay on each device.</p>
+<p>Your series and shelves, books, translations, glossaries and pictures, with the review notes, bookmarks, chapter summaries, the place you were reading, which novels you follow, and your favorite voices and pronunciations for <a href="#listening" data-doc-go="listening">listening</a>. Your API keys, the app's settings, downloaded voices and your chats with the AI stay on each device.</p>
 
 <h3>Books on a New Device</h3>
 <p>A device that starts syncing lists your whole library right away: every series and book, with its cover and where you were reading. A book's chapters and translations come down when you open it, so a new phone doesn't fill up with books you aren't reading. Books not on the device yet show a cloud mark.</p>

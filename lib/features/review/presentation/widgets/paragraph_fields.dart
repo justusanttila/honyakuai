@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../../dictation/presentation/dictate_button.dart';
 import '../../../ai/presentation/chat_text.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../domain/review_repository.dart';
@@ -198,16 +199,22 @@ class _ParagraphFieldsState extends State<ParagraphFields> {
                     bindings: {
                       const SingleActivator(LogicalKeyboardKey.enter): _save,
                     },
-                    child: TextField(
-                      key: ValueKey('ask-field-${p.alias}'),
-                      controller: _controllers[p.number],
-                      autofocus: i == 0,
-                      maxLines: null,
-                      style: ChatText.of(context),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        border: const OutlineInputBorder(),
-                        hintText: p.isTranslated ? null : 'Not translated yet',
+                    child: WithDictation(
+                      controller: _controllers[p.number]!,
+                      builder: (context, microphone) => TextField(
+                        key: ValueKey('ask-field-${p.alias}'),
+                        controller: _controllers[p.number],
+                        autofocus: i == 0,
+                        maxLines: null,
+                        style: ChatText.of(context),
+                        decoration: InputDecoration(
+                          suffixIcon: microphone,
+                          isDense: true,
+                          border: const OutlineInputBorder(),
+                          hintText: p.isTranslated
+                              ? null
+                              : 'Not translated yet',
+                        ),
                       ),
                     ),
                   ),

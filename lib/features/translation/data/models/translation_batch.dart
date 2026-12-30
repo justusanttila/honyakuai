@@ -26,6 +26,7 @@ class TranslationBatch {
     required this.label,
     required this.parts,
     required this.answerTokens,
+    required this.paragraphs,
   }) : details = const {},
        titlesOf = null;
 
@@ -39,7 +40,8 @@ class TranslationBatch {
           : const {BookDetailsPart.title},
       titlesOf = null,
       parts = const [],
-      answerTokens = 0;
+      answerTokens = 0,
+      paragraphs = 0;
 
   /// The titles still missing of the chapters [titlesOf], or of all when
   /// null: those of chapters with nothing left to translate, and those an
@@ -48,14 +50,16 @@ class TranslationBatch {
     : label = 'Chapter titles',
       details = const {BookDetailsPart.chapterTitles},
       parts = const [],
-      answerTokens = 0;
+      answerTokens = 0,
+      paragraphs = 0;
 
   TranslationBatch._details(TranslationBatch other, this.number)
     : label = other.label,
       details = other.details,
       titlesOf = other.titlesOf,
       parts = const [],
-      answerTokens = 0;
+      answerTokens = 0,
+      paragraphs = 0;
 
   /// The batch's place in the run, from 0.
   final int number;
@@ -67,6 +71,9 @@ class TranslationBatch {
 
   /// How many tokens its translation is expected to take.
   final int answerTokens;
+
+  /// How many paragraphs it translates. Pictures are none.
+  final int paragraphs;
 
   /// What it translates besides text; empty for a batch of text.
   final Set<BookDetailsPart> details;
@@ -96,6 +103,10 @@ class TranslationBatch {
           ),
     ],
     answerTokens: answerTokens,
+    paragraphs: parts.fold(
+      0,
+      (sum, part) => sum + part.rows.intersection(rows).length,
+    ),
   );
 
   /// The same batch as the one numbered [number] of a run.
@@ -106,6 +117,7 @@ class TranslationBatch {
           label: label,
           parts: parts,
           answerTokens: answerTokens,
+          paragraphs: paragraphs,
         );
 
   @override

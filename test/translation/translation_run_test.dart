@@ -206,6 +206,19 @@ void main() {
     expect(run.container.read(activeRunProvider), isNull);
   });
 
+  test('a run adds up what its requests cost, failed attempts too', () async {
+    final run = await _book(
+      (batch, attempt) =>
+          batch.label == 'Chapter 1' && attempt == 1 ? Exception('no') : null,
+    );
+    // As the AI service does after each answer.
+    run.orchestrator.during = (_) async =>
+        (Zone.current[generationCostZoneKey] as GenerationCost)(0.01);
+    await run.start(chapters: [0, 2]);
+    expect(run.orchestrator.attempts, hasLength(3));
+    expect(run.stats.cost!.text, r'$0.03 ($0.015 a chapter)');
+  });
+
   test('a run begins a conversation of its own', () async {
     final run = await _book((_, _) => null);
     final sessions = run.db.aiSessionsDao;
@@ -224,39 +237,46 @@ void main() {
     expect(await sessions.activeSession(run.bookId, 'editor'), isNotNull);
   });
 
-  test('the bar moves within the first batch, while the model thinks and as '
-      'its text streams in', () async {
-    final run = await _book((_, _) => null);
-    final shown = <double>[];
-    run.orchestrator.during = (batch) async {
-      if (batch.chapterIndices.single != 0) return;
-      final report =
-          Zone.current[generationProgressZoneKey] as GenerationProgress;
-      double percent() => run.container
-          .read(translationStateProvider)
-          .maybeWhen(
-            translating: (_, _, _, percent, _) => percent,
-            orElse: () => -1,
-          );
-      report(GenerationPhase.thinking, 0, 0);
-      await Future<void>.delayed(const Duration(milliseconds: 2500));
-      shown.add(percent());
-      for (final characters in [50, 200, 400]) {
-        // Pieces are shown a few times a second.
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        report(GenerationPhase.writing, characters, characters);
-        shown.add(percent());
-      }
-    };
-    await run.start();
+  test(
+    'the bar moves with each paragraph written, and by nothing else',
+    () async {
+      final run = await _book((_, _) => null);
+      final shown = <double>[];
+      run.orchestrator.during = (batch) async {
+        final report =
+            Zone.current[generationProgressZoneKey] as GenerationProgress;
+        double percent() => run.container
+            .read(translationStateProvider)
+            .maybeWhen(
+              translating: (_, _, _, percent, _) => percent,
+              orElse: () => -1,
+            );
+        // Reports are shown a few times a second.
+        Future<void> after(GenerationPhase phase, Set<int> paragraphs) async {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          report(phase, 100, paragraphs);
+          shown.add(percent());
+        }
 
-    expect(shown, hasLength(4));
-    expect(shown.first, greaterThan(0));
-    for (var i = 1; i < shown.length; i++) {
-      expect(shown[i], greaterThan(shown[i - 1]), reason: '$shown');
-    }
-    expect(shown.last, lessThan(100 / 3));
-  });
+        if (batch.isBookDetails) {
+          shown.add(percent());
+          return;
+        }
+        if (batch.chapterIndices.single != 0) return;
+        report(GenerationPhase.thinking, 0, const {});
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        await after(GenerationPhase.writing, const {});
+        await after(GenerationPhase.writing, const {1});
+        // Asked again for the second one alone.
+        await after(GenerationPhase.writing, const {});
+        await after(GenerationPhase.writing, const {2});
+      };
+      // The title, then three chapters of two paragraphs each.
+      await run.start(metadata: true);
+
+      expect(shown.take(5).map((p) => p.round()), [0, 0, 17, 17, 33]);
+    },
+  );
 
   test('the book\'s title goes first, and only while untranslated', () async {
     final run = await _book((_, _) => null);

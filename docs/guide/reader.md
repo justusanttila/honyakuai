@@ -17,6 +17,9 @@ order: 14
   <li>On Android, the lock button in the top bar turns touch off, so holding the phone or a stray finger changes nothing. The volume buttons turn the pages, also when their setting is off, and a small lock shows under the text. The phone's own gestures still work: go back once to unlock.</li>
 </ul>
 
+<h3>Listening</h3>
+<p>The headphones in the top bar have an English translation read aloud. See <a href="#listening" data-doc-go="listening">Listening</a>.</p>
+
 <h3>Finding Words</h3>
 <p>The search button in the top bar (Ctrl+F on a computer) finds a word or phrase anywhere in the book. It starts from the page you are on; the arrows go to the next and previous place, in other chapters too, and the count shows how many there are. In a very long book the first place shows right away, and the count goes up until the whole book is looked through. Capital letters make no difference. Looking something up doesn't move your saved place until you turn a page from there. Close the search with ✕ or Back.</p>
 
@@ -26,6 +29,9 @@ order: 14
 <h3>Missing Translations</h3>
 <p>In a chapter that is only partly translated, a paragraph without a translation shows the original in gray. Tap it and choose <strong>Translate</strong> to have it translated on the spot. Where whole chapters have no translation, a page in their place says which, with a button to translate the next one or all of them. They are gray in the Contents.</p>
 <p>In the last quarter of a chapter, a notice at the bottom tells you when the next one isn't translated. Tap <strong>Translate</strong> and read on; it is translated meanwhile, with the corrections you have made so far. Leave it, and it goes away by itself.</p>
+
+<h3>Loading the Next Chapter</h3>
+<p>When you reach the end of a web novel's last loaded chapter and the site has more, the page after it has a <strong>Load and translate</strong> button. It fetches the next chapter and translates it, and the text appears there when it is done. In the last quarter of the chapter a notice offers the same, so it can be ready when you get there. If no newer chapter is known, <strong>Look for the next one</strong> asks the site. A book read in its own language only loads the chapter.</p>
 
 <h3>The Next Chapter by Itself</h3>
 <p>Turn on <strong>Get the next chapter ready</strong> in the reading settings, or under Translation Options in Settings, to read on without starting anything. When you open the last translated chapter, the next one is translated, title and all, while you read. If a web novel's next chapter isn't on the device yet, it is loaded from the site first. The page after the chapter shows how far it is, and the text appears there when it is done.</p>

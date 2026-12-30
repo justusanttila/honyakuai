@@ -9,6 +9,7 @@ import 'package:honyakuai/core/providers/ai_service_provider.dart';
 import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/settings/presentation/screens/settings_screen.dart';
+import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A model list that is already fetched.
@@ -173,9 +174,7 @@ void main() {
     // Short enough for the settings to scroll behind the menu.
     final ref = await _open(
       tester,
-      models: [
-        for (var i = 0; i < 100; i++) 'model-${'$i'.padLeft(2, '0')}',
-      ],
+      models: [for (var i = 0; i < 100; i++) 'model-${'$i'.padLeft(2, '0')}'],
       size: const Size(800, 900),
     );
     ref.read(selectedModelProvider.notifier).state = 'model-60';
@@ -202,5 +201,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(entry('model-00'), findsOneWidget);
     expect(entry('model-60'), findsNothing);
+  });
+
+  testWidgets('models show what they cost, where the provider says', (
+    tester,
+  ) async {
+    final ref = await _open(tester);
+    await mpa.ModelPrices.put(mpa.ApiBackend.venice, {
+      'gpt-4o': const mpa.ModelPrice(input: 0.12, output: 0.36),
+      'gpt-4o-mini': const mpa.ModelPrice(input: 0, output: 0),
+    });
+    addTearDown(mpa.ModelPrices.clear);
+    ref.read(aiProviderProvider.notifier).state = 'venice';
+    ref.read(availableModelsProvider.notifier).state = const AsyncValue.data(
+      _models,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(r'$0.12 in · $0.36 out per million tokens'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('model-field')));
+    await tester.pumpAndSettle();
+    Finder row(String model) => find.widgetWithText(MenuItemButton, model);
+    Finder inRow(String model, String text) =>
+        find.descendant(of: row(model), matching: find.text(text));
+    expect(inRow('gpt-4o', r'$0.12 in · $0.36 out'), findsOneWidget);
+    expect(inRow('gpt-4o-mini', 'Free'), findsOneWidget);
+    expect(
+      find.descendant(of: row('o3-mini'), matching: find.byType(Text)),
+      findsOneWidget,
+    );
   });
 }
