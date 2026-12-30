@@ -532,6 +532,8 @@ class _ModelMenuState extends ConsumerState<_ModelMenu> {
   Widget build(BuildContext context) {
     final primary = Theme.of(context).colorScheme.primary;
     final found = _found(_search.text.trim());
+    final backend = ref.watch(currentAiProviderProvider).backend;
+    final price = mpa.ModelPrices.of(backend, widget.selected);
 
     return MenuAnchor(
       controller: _menu,
@@ -570,11 +572,9 @@ class _ModelMenuState extends ConsumerState<_ModelMenu> {
                   context,
                   selected: model == widget.selected,
                 ),
-                child: Text(
-                  model,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  softWrap: false,
+                child: _PricedModel(
+                  model: model,
+                  price: mpa.ModelPrices.of(backend, model),
                   style: model == widget.selected
                       ? TextStyle(color: primary, fontWeight: FontWeight.w600)
                       : null,
@@ -597,11 +597,14 @@ class _ModelMenuState extends ConsumerState<_ModelMenu> {
           controller.open();
         },
         child: InputDecorator(
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'Model',
-            border: OutlineInputBorder(),
-            prefixIcon: Icon(Icons.psychology),
-            suffixIcon: Icon(Icons.arrow_drop_down),
+            border: const OutlineInputBorder(),
+            prefixIcon: const Icon(Icons.psychology),
+            suffixIcon: const Icon(Icons.arrow_drop_down),
+            helperText: price == null
+                ? null
+                : '${_priceText(price)}${price.isFree ? '' : ' per million tokens'}',
           ),
           child: Text(
             widget.selected,
@@ -611,6 +614,49 @@ class _ModelMenuState extends ConsumerState<_ModelMenu> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "$0.12 in · $0.36 out", in dollars per million tokens.
+String _priceText(mpa.ModelPrice price) => price.isFree
+    ? 'Free'
+    : '${price.inputText} in · ${price.outputText} out';
+
+/// A model in the list, with its price under it when the provider gives
+/// one.
+class _PricedModel extends StatelessWidget {
+  const _PricedModel({required this.model, required this.price, this.style});
+
+  final String model;
+  final mpa.ModelPrice? price;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = Text(
+      model,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      softWrap: false,
+      style: style,
+    );
+    final price = this.price;
+    if (price == null) return name;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        name,
+        Text(
+          _priceText(price),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }

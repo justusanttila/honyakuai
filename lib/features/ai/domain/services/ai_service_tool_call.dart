@@ -113,14 +113,23 @@ extension AIServiceToolCall on AIService {
           cancelToken: cancelToken,
         );
       }
+      _zoneCost()?.call(turn.cost);
       _zoneWritten()?.call(countWrittenTokens(turn));
       return turn;
-    } on mpa.ProviderInterruptedFailure catch (e) {
+    } on mpa.ToolFailure catch (e) {
+      // The answer is of no use, but it is charged all the same.
+      _zoneCost()?.call(double.tryParse(e.context['cost'] ?? ''));
+      if (e is! mpa.ProviderInterruptedFailure) rethrow;
       // Overloaded mid-answer, a stream closed early or a dropped
       // connection: nothing was wrong with the request, so wait and retry.
-      throw ProviderTemporaryError('${provider.name} broke off its answer: ${e.message}');
+      throw ProviderTemporaryError(
+        '${provider.name} broke off its answer: ${e.message}',
+      );
     } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) rethrow;
+      if (e.type == DioExceptionType.cancel) {
+        _zoneCost()?.call(null);
+        rethrow;
+      }
       throw await handleApiError(e, provider);
     }
   }

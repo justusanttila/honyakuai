@@ -358,6 +358,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
     var totalSentTokens = 0;
     var totalReceivedTokens = 0;
     var totalWrittenTokens = 0;
+    final cost = RunCost();
     final failures = <BatchFailure>[];
     final unfinished = <BatchFailure>[];
     String? haltReason;
@@ -490,6 +491,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             sentTokens: totalSentTokens,
             receivedTokens: totalReceivedTokens,
             writtenTokens: totalWrittenTokens,
+            cost: cost,
             completedBatches: 0,
             totalBatches: 0,
             wasStopped: false,
@@ -566,6 +568,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
               batchResult = await withGenerationProgress(
                 _reportActivity,
                 onWritten: (tokens) => _attemptWritten += tokens,
+                onCost: (charged) => cost.add(charged, batch),
                 () => orchestrator.translateBatch(
                   batch,
                   bookId: bookId,
@@ -682,6 +685,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
           sentTokens: totalSentTokens,
           receivedTokens: totalReceivedTokens,
           writtenTokens: totalWrittenTokens,
+          cost: cost,
           completedBatches: metrics.completedBatches,
           totalBatches: metrics.totalBatches,
           wasStopped: haltReason != null,
@@ -713,6 +717,7 @@ class TranslationStateNotifier extends StateNotifier<TranslationState> {
             sentTokens: totalSentTokens,
             receivedTokens: totalReceivedTokens,
             writtenTokens: totalWrittenTokens,
+            cost: cost,
             completedBatches: completedBatches,
             totalBatches: totalBatches,
             wasStopped: true,
