@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:honyakuai/core/beta.dart';
 import 'package:honyakuai/core/platform/volume_keys.dart';
 import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/core/providers/ai_service_provider.dart';
@@ -69,11 +68,7 @@ const _models = [
 void main() {
   late FakeSpeech speech;
 
-  setUp(() {
-    betaForTesting = {'listening'};
-    speech = FakeSpeech();
-  });
-  tearDown(() => betaForTesting = null);
+  setUp(() => speech = FakeSpeech());
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 4; i++) {
@@ -136,13 +131,11 @@ void main() {
     await tester.tap(play);
   }
 
-  testWidgets('a build without the beta feature has no button', (tester) async {
-    betaForTesting = {};
+  testWidgets('every build has the button', (tester) async {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
     await pump(tester, db);
-    expect(find.byTooltip('Find in the book'), findsOneWidget);
-    expect(listen, findsNothing);
+    expect(listen, findsOneWidget);
     await unmount(tester);
   });
 

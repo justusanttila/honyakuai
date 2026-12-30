@@ -91,7 +91,7 @@ dependencies:
       url: https://github.com/justusanttila/account_databases.git
       ref: 48110ac556ef395ebe31da25b52102fa0bf754f8
 
-  # Reads English aloud (lib/features/listening, in beta)
+  # Reads English aloud (lib/features/listening)
   read_aloud:
     git:
       url: https://github.com/justusanttila/read_aloud.git

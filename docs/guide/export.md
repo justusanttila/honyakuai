@@ -2,7 +2,7 @@
 title: Exporting a Book
 category: Reading
 icon: ios_share
-order: 15
+order: 16
 ---
 
 <p>To use a translation outside the app, open the book's page and choose <strong>Export…</strong> from its <strong>⋮</strong> menu. It works the same for web novels and for book files.</p>

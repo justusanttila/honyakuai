@@ -854,10 +854,9 @@ paragraphs ready to type in, saved with `replaceLines` against the text they
 were read from. It needs no model. Tapping a gray paragraph (or Translate in
 the selection panel) runs `translatePassagesAgain` on it.
 
-**Reading aloud** (`lib/features/listening`) is in beta: only builds with
-the beta feature `listening` have its button (`listeningInBuild`), and only
-for English translations. The `read_aloud` package makes the voice, in one of
-two ways. On the device it is Phonon, compressed (`deviceSpeechModel`);
+**Reading aloud** (`lib/features/listening`) works for English
+translations only: the reader has no button for it in other languages. The
+`read_aloud` package makes the voice, in one of two ways. On the device it is Phonon, compressed (`deviceSpeechModel`);
 `VoiceFilesNotifier` downloads its files (about 93 MB, checked by SHA-256) into `voices/` in the app's support folder,
 shared by accounts and left out of backups. Or a service makes it, OpenRouter
 or Venice, chosen in the Listen sheet apart from the provider that translates.
@@ -866,9 +865,8 @@ models, voices and prices come from its public lists (`onlineModelsProvider`).
 The choice, with the last voice at each service, and the speed are in prefs
 `listening_settings` (`ListeningSettings`), with the favorite voices and the
 names of those the user added: a file from Gradium's studio, which
-`VoiceFilesNotifier.addVoice` puts beside the downloaded ones. The EULA only names translating and
-the assistant as sending text to a provider: it has to name this too before
-the feature leaves beta.
+`VoiceFilesNotifier.addVoice` puts beside the downloaded ones. The EULA names both ways and
+what the second sends to the service.
 
 `BookListening` (listening/domain/book_listening.dart) holds no pages. It
 joins a chapter's blocks into one text (`ListeningText`), hands it to a
@@ -933,8 +931,8 @@ unless the sentence being read ends there anyway. "Back to where the voice
 was" then leads there, and going on starts from the page shown
 (`_toggleVoice`), whose first sentence is marked (`_findTopWords`).
 The voice's bar (`ListeningBar`) floats over the page for as long as the voice
-is on. The page scrolls under it (`_covered`, `_scrollPage`), and moves up by
-itself when the marked words would lie under it (`_liftForVoice`). A ring
+is on. The page stays still under it; the bar is dragged up or down instead, and
+its place is kept on the device (`listening_bar_place`). A ring
 round its play button tells when speech is made about as slowly as it is heard,
 or slower (`BookListening.keepsUp`).
 Pages the voice turns count as read. With the app out of view no frame is
@@ -952,7 +950,6 @@ Android's player keeps the app going; on iOS it pauses when the app goes out
 of view.
 
 ONNX Runtime needs iOS 16 and macOS 14, which sets the app's lowest versions.
-The plugins are in every build, beta or not.
 
 ## 9. Input and imports
 

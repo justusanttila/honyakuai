@@ -17,6 +17,9 @@ order: 14
   <li>On Android, the lock button in the top bar turns touch off, so holding the phone or a stray finger changes nothing. The volume buttons turn the pages, also when their setting is off, and a small lock shows under the text. The phone's own gestures still work: go back once to unlock.</li>
 </ul>
 
+<h3>Listening</h3>
+<p>The headphones in the top bar have an English translation read aloud. See <a href="#listening" data-doc-go="listening">Listening</a>.</p>
+
 <h3>Finding Words</h3>
 <p>The search button in the top bar (Ctrl+F on a computer) finds a word or phrase anywhere in the book. It starts from the page you are on; the arrows go to the next and previous place, in other chapters too, and the count shows how many there are. In a very long book the first place shows right away, and the count goes up until the whole book is looked through. Capital letters make no difference. Looking something up doesn't move your saved place until you turn a page from there. Close the search with ✕ or Back.</p>
 

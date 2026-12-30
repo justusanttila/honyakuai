@@ -21,7 +21,6 @@ import '../../listening/data/phone_player.dart';
 import '../../listening/domain/book_listening.dart';
 import '../../listening/domain/listening_text.dart';
 import '../../listening/domain/pronunciations.dart';
-import '../../listening/listening_beta.dart';
 import '../../listening/listening_providers.dart';
 import '../../listening/presentation/listening_bar.dart';
 import '../../listening/presentation/listening_sheet.dart';

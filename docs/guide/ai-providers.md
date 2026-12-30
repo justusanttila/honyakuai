@@ -2,7 +2,7 @@
 title: AI Providers
 category: Help
 icon: hub
-order: 18
+order: 19
 ---
 
 <p>HonyakuAI works with <strong>16 AI providers</strong>, and with any server that speaks the OpenAI format, such as a model on your own computer. Choose one in <strong>Settings → Provider &amp; Model</strong>, paste its API key, and pick a model; <strong>Reload models</strong> fetches the provider's current list. <strong>Show more providers</strong> lists the less common ones.</p>

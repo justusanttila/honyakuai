@@ -39,8 +39,7 @@ mixin _Listening on ConsumerState<ReaderView> {
   void _openChapter(int index, _Target target, {bool byVoice = false});
 
   /// The voices only read English, and a book read as is isn't in it.
-  bool _canListen(ReaderBook book) =>
-      listeningInBuild && !book.original && _english;
+  bool _canListen(ReaderBook book) => !book.original && _english;
 
   /// The headphones in the top bar: loads the voice, which then waits at the
   /// top of the page for its play button, or stops it.

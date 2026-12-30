@@ -281,13 +281,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Text('Listen', style: theme.textTheme.titleMedium),
-                        const SizedBox(width: 8),
-                        Text('beta', style: quiet),
-                      ],
-                    ),
+                    Text('Listen', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 12),
                     SegmentedButton<OnlineSpeechService?>(
                       showSelectedIcon: false,
