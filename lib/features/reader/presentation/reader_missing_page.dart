@@ -97,26 +97,56 @@ class _DownloadingPageState extends ConsumerState<_DownloadingPage> {
   }
 }
 
-/// The page after the last chapter while the next one is loaded from the
-/// novel's site.
+/// The page after the last chapter of a web novel. It loads the next one from
+/// the novel's site and has it translated, says how that goes, and gives way
+/// to the chapter once it is here.
 class _AwaitedPage extends ConsumerWidget {
   const _AwaitedPage({
     required this.bookId,
     required this.chapter,
+    required this.original,
     required this.colors,
   });
 
   final String bookId;
   final MissingChapter chapter;
+
+  /// Whether the book is read as is, so nothing is translated.
+  final bool original;
   final ReaderColors colors;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final offset = ref.watch(chapterNumberOffsetProvider(bookId));
-    final error = ref.watch(
-      nextChaptersProvider.select((chapters) => chapters[bookId]?.error),
+    final awaited = ref.watch(
+      nextChaptersProvider.select((chapters) => chapters[bookId]),
     );
+    final mayBeNone =
+        ref.watch(chapterOnSiteProvider(bookId)).value ==
+        ChapterOnSite.possible;
     final label = _missingLabel([chapter], offset);
+    final error = awaited?.error;
+    final (String text, String? button) = switch (awaited) {
+      AwaitedChapter(error: _?) => ('$label could not be loaded.', 'Try again'),
+      AwaitedChapter(isThereNone: true) => (
+        'There is no new chapter yet.',
+        'Look again',
+      ),
+      AwaitedChapter() => (
+        mayBeNone
+            ? 'Looking for the next chapter…'
+            : 'Loading ${label.toLowerCase()}…',
+        null,
+      ),
+      null when mayBeNone => (
+        'This was the last chapter loaded.',
+        'Look for the next one',
+      ),
+      null => (
+        '$label is not loaded yet.',
+        original ? 'Load' : 'Load and translate',
+      ),
+    };
     return Center(
       child: SingleChildScrollView(
         key: const Key('reader-awaited'),
@@ -125,25 +155,35 @@ class _AwaitedPage extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              error == null
-                  ? 'Loading ${label.toLowerCase()}…'
-                  : '$label could not be loaded.',
+              text,
               textAlign: TextAlign.center,
               style: TextStyle(color: colors.text, fontSize: 18, height: 1.4),
             ),
             if (error != null) ...[
               const SizedBox(height: 8),
               _Why(error, colors),
+            ] else if (awaited == null && mayBeNone) ...[
+              const SizedBox(height: 8),
+              Text(
+                original
+                    ? 'If the site has a new one, it is loaded.'
+                    : 'If the site has a new one, it is loaded and translated.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: colors.muted),
+              ),
+            ],
+            if (button != null) ...[
               const SizedBox(height: 20),
               FilledButton(
-                key: const Key('reader-load-again'),
+                key: const Key('reader-load-next'),
                 style: FilledButton.styleFrom(
                   backgroundColor: colors.text,
                   foregroundColor: colors.background,
                 ),
-                onPressed: () =>
-                    ref.read(nextChaptersProvider.notifier).retry(bookId),
-                child: const Text('Try again'),
+                onPressed: () => ref
+                    .read(nextChaptersProvider.notifier)
+                    .request(bookId, after: chapter.chapterIndex - 1),
+                child: Text(button),
               ),
             ],
           ],

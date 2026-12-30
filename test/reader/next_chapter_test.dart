@@ -104,6 +104,8 @@ void main() {
     for (final item in container.read(translationQueueProvider).items)
       if (item.bookId == bookId) item.chapterIndices,
   ];
+  Future<ChapterOnSite?> onSite() =>
+      container.refresh(chapterOnSiteProvider(bookId).future);
   Future<List<String>> titles() async => [
     for (final c in await db.chaptersDao.getChaptersByBook(bookId)) c.title,
   ];
@@ -158,7 +160,7 @@ void main() {
     expect(asked, isEmpty);
 
     routes['$base/2/'] = page;
-    await next().retry(bookId);
+    await next().request(bookId, after: 0);
     expect(await titles(), ['第1話', '第2話']);
     expect(queued(), [
       [1],
@@ -189,12 +191,66 @@ void main() {
     },
   );
 
+  test('asked for, a novel with nothing new says so, and is asked about '
+      'again', () async {
+    site(1);
+    await db.customStatement('UPDATE books SET total_chapters = 1');
+    await next().load(bookId);
+    expect(awaited(), isNull);
+
+    asked.clear();
+    final looking = next().request(bookId, after: 0);
+    expect(awaited()!.isLoading, isTrue);
+    await looking;
+    expect(asked, ['$base/']);
+    expect(awaited()!.isThereNone, isTrue);
+
+    site(2);
+    await next().request(bookId, after: 0);
+    expect(await titles(), ['第1話', '第2話']);
+    expect(awaited(), isNull);
+    expect(queued(), [
+      [1],
+    ]);
+    // The user waits for this one, so its end is announced.
+    expect(
+      container.read(translationQueueProvider).items.single.automatic,
+      isFalse,
+    );
+  });
+
+  test(
+    'asked for while it is being looked for, it says how that goes',
+    () async {
+      site(1);
+      await db.customStatement('UPDATE books SET total_chapters = 1');
+      final quiet = next().load(bookId);
+      await next().request(bookId, after: 0);
+      await quiet;
+      expect(asked, ['$base/']);
+      expect(awaited()!.isThereNone, isTrue);
+    },
+  );
+
   test('a finished novel read to its end is left alone', () async {
     await db.customStatement(
       "UPDATE books SET total_chapters = 1, story_status = 'finished'",
     );
     await next().load(bookId);
     expect(asked, isEmpty);
+    expect(await onSite(), isNull);
+  });
+
+  test('knows whether the site has another chapter, or may have', () async {
+    expect(await onSite(), ChapterOnSite.listed);
+    await db.customStatement('UPDATE books SET total_chapters = 1');
+    expect(await onSite(), ChapterOnSite.possible);
+    await db.seedBook('file');
+    await db.seedChapter('file', 0, [('一', 'One.')]);
+    expect(
+      await container.refresh(chapterOnSiteProvider('file').future),
+      isNull,
+    );
   });
 
   test('a book still in the cloud is left to the sync', () async {

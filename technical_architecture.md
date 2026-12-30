@@ -732,15 +732,19 @@ translated is one page that says so and can translate them
 (`ReaderChapter.missing`, reader_missing_page.dart). In the last quarter of
 the chapter before it a notice offers to translate its first chapter, once
 while the reader is open (`_offerNextChapter`), unless a run or the queue has
-it already. With "Get the next chapter ready" on (`readsOnProvider`, prefs
+it already. A web novel has a page after its last chapter too
+(`ReaderBook.awaiting`, `_AwaitedPage`) when its site lists another or the
+story isn't finished (`chapterOnSiteProvider`): its button, or the notice when
+one is listed, has `NextChapters.request` load that chapter and translate it.
+With "Get the next chapter ready" on (`readsOnProvider`, prefs
 `reader_gets_next_chapter`, off by default), opening the last translated
 chapter instead has `NextChapters` (reader/presentation/next_chapter.dart)
 translate the next one, or first load it from the site when the book ends
 there. Such a run is `automatic` (`startTranslation`, `QueueItem`), so a
 notification comes only when it failed or was paused (`translationNotice`). It waits for a sync round first, so what another device made isn't made
-twice, and tries each chapter once while the reader is open. A chapter being
-loaded has a page at the book's end (`ReaderBook.awaiting`) that is never saved
-as the reading place. In the other chapters a paragraph without a translation
+twice, and tries each chapter once while the reader is open. The page
+at the book's end says how loading goes, and is never saved as the reading
+place. In the other chapters a paragraph without a translation
 shows its original in the muted colour (`ReaderTextBlock.untranslated`; the
 EPUB export does the same with the class `untranslated`). A book read as is (`readAsIsProvider`) is built
 from each chapter's original instead (`originalText`,
