@@ -1183,8 +1183,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "5a3d182bf782ea82926e540569fd284ea9816821"
-      resolved-ref: "5a3d182bf782ea82926e540569fd284ea9816821"
+      ref: "9a319962eefbdd9863d412cd918d7e3892b3a622"
+      resolved-ref: "9a319962eefbdd9863d412cd918d7e3892b3a622"
       url: "https://github.com/justusanttila/read_aloud.git"
     source: git
     version: "0.1.0"
@@ -1397,8 +1397,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "0845825921d2ac5a6a5b509bc4dd545cf3426ae0"
-      resolved-ref: "0845825921d2ac5a6a5b509bc4dd545cf3426ae0"
+      ref: "055e162c056b17c5ee564800d24fe7f24473018b"
+      resolved-ref: "055e162c056b17c5ee564800d24fe7f24473018b"
       url: "https://github.com/justusanttila/speech_input.git"
     source: git
     version: "0.1.0"
