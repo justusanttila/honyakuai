@@ -154,7 +154,16 @@ class _VoiceMenuState<T> extends State<VoiceMenu<T>> {
                   (other) => other.label == label && other.group == tag.group,
                 ),
               );
-              if (on) _filter.on.add(tag.label);
+              if (!on) return;
+              // One that no voice has together with this would leave nothing.
+              _filter.on.removeWhere(
+                (label) => widget.tags.any(
+                  (other) =>
+                      other.label == label &&
+                      !widget.entries.any((e) => other.isOf(e) && tag.isOf(e)),
+                ),
+              );
+              _filter.on.add(tag.label);
             }),
         ],
       ),
