@@ -8,6 +8,7 @@ import 'package:read_aloud/read_aloud.dart';
 import '../../../core/providers/ai_service_provider.dart';
 import '../../../services/app_logger.dart';
 import '../domain/book_listening.dart';
+import '../domain/device_models.dart';
 import '../domain/pronunciations.dart';
 
 /// Writes out how a word sounds, to have it said that way in the whole
@@ -100,7 +101,7 @@ class _PronunciationDialogState extends ConsumerState<PronunciationDialog> {
     ].join('\n\n');
     unawaited(
       widget.listening.tryVoice(
-        Respellings({_name: _sound.text}).apply(sample),
+        widget.words.spelledOut(sample, _name, _sound.text),
       ),
     );
   }
@@ -257,6 +258,15 @@ class _PronunciationDialogState extends ConsumerState<PronunciationDialog> {
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
                 const SizedBox(height: 12),
+                if (widget.words.voice case final voice?)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Only for ${deviceModelName(voice)}. The other voices '
+                      'keep their own.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
                 if (widget.words.projectId == null)
                   Text(
                     'Saved for all books, as this one is in no series.',

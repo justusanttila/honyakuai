@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../../core/utils/open_link.dart';
 import '../../../core/utils/platform_files.dart';
 import '../../../services/app_logger.dart';
+import '../domain/listening_settings.dart';
 import '../listening_providers.dart';
 
 /// Adds a voice the user made at Gradium, whose voices the device reads with,
@@ -64,7 +65,7 @@ class _OwnVoiceDialogState extends ConsumerState<OwnVoiceDialog> {
     String? error;
     try {
       final id = await ref
-          .read(voiceFilesProvider.notifier)
+          .read(voiceFilesProvider(deviceSpeechModel).notifier)
           .addVoice(_name.text.trim(), await File(_file!).readAsBytes());
       if (mounted) Navigator.pop(context, id);
       return;

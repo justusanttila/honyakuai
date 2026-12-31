@@ -23,6 +23,9 @@ class _Service implements SpeechRecognizer {
   bool isOpen = true;
 
   @override
+  bool get writesAlong => false;
+
+  @override
   Future<String> write(Float32List samples) async => '$name ${await key()}';
 
   @override

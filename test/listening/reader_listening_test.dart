@@ -14,7 +14,9 @@ import 'package:honyakuai/core/providers/database_provider.dart';
 import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/dictation/dictation_providers.dart';
+import 'package:honyakuai/features/dictation/presentation/voice_waveform.dart';
 import 'package:honyakuai/features/listening/data/phone_player.dart';
+import 'package:honyakuai/features/listening/domain/device_models.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
 import 'package:honyakuai/features/listening/presentation/listening_bar.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
@@ -32,7 +34,7 @@ import '../reader/reader_view_test.dart' show readerDatabase, showBars;
 import 'fake_speech.dart';
 
 class _Files extends VoiceFilesNotifier {
-  _Files(this.missing);
+  _Files(super.model, this.missing);
 
   final int missing;
 
@@ -48,6 +50,7 @@ class _Files extends VoiceFilesNotifier {
 
   /// The download comes to its end.
   void arrive() {
+    ref.read(listeningSettingsProvider.notifier).useOnDevice(model);
     state = VoiceFiles(missing: missing);
     state = const VoiceFiles(missing: 0);
   }
@@ -96,6 +99,7 @@ void main() {
     WidgetTester tester,
     AppDatabase db, {
     int missing = 0,
+    int missingPocket = 322000000,
     List<Override> extra = const [],
   }) async {
     tester.view.physicalSize = const Size(400, 640);
@@ -109,7 +113,10 @@ void main() {
           sharedPreferencesProvider.overrideWithValue(prefs),
           databaseProvider.overrideWithValue(db),
           speechOutputProvider.overrideWithValue(() => speech),
-          voiceFilesProvider.overrideWith(() => _Files(missing)),
+          voiceFilesProvider.overrideWith2(
+            (model) =>
+                _Files(model, model.id == 'pocket' ? missingPocket : missing),
+          ),
           onlineModelsProvider.overrideWith((ref, service) async => _models),
           ...extra,
         ],
@@ -148,6 +155,68 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a beta build has Pocket TTS too, with words of its own', (
+    tester,
+  ) async {
+    betaForTesting = {'pocket'};
+    addTearDown(() => betaForTesting = null);
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await tester.runAsync(
+      () => db.wordReadingsDao.correctCommon('opening', 'ohp-ning'),
+    );
+    await pump(tester, db);
+    await startReading(tester);
+    await settle(tester);
+    expect(speech.spellings, {'opening': 'ohp-ning'});
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+
+    // Phonon reads on until the others are there.
+    await tester.tap(find.text('Pocket TTS'));
+    await settle(tester);
+    speech.log.clear();
+    final download = find.text('Download the voices (322 MB)');
+    await tester.ensureVisible(download);
+    await tester.tap(download);
+    await settle(tester);
+    expect(find.text('Downloading the voices, 50%'), findsOneWidget);
+    expect(speech.log, isEmpty);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    );
+    (container.read(voiceFilesProvider(SpeechModel.pocket).notifier) as _Files)
+        .arrive();
+    await settle(tester);
+    expect(speech.log, contains('read anna 1.0'));
+    expect(speech.spellings, isEmpty);
+    expect(find.text('Anna, UK female'), findsOneWidget);
+    expect(find.text('Add your own voice'), findsNothing);
+    expect(find.textContaining('Speed: '), findsNothing);
+
+    // The words come over only when they are asked for.
+    final words = find.text('Pronunciations');
+    await tester.ensureVisible(words);
+    await tester.tap(words);
+    await settle(tester);
+    expect(find.text('ohp-ning'), findsNothing);
+    await tester.tap(find.text('Copy 1 word from the other voices'));
+    await settle(tester);
+    expect(find.text('ohp-ning'), findsOneWidget);
+    expect(find.textContaining('Copy 1 word'), findsNothing);
+    expect(speech.spellings, {'opening': 'ohp-ning'});
+    await tester.pageBack();
+    await settle(tester);
+
+    // Phonon is still there, in the voice it had.
+    await tester.ensureVisible(find.text('Phonon'));
+    await tester.tap(find.text('Phonon'));
+    await settle(tester);
+    expect(speech.log.last, startsWith('read tilly'));
+    expect(find.textContaining('Speed: '), findsOneWidget);
+    await unmount(tester);
+  });
+
   testWidgets('offers the voices before the first use', (tester) async {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
@@ -172,7 +241,7 @@ void main() {
       final files =
           ProviderScope.containerOf(
                 tester.element(find.byType(ReaderView)),
-              ).read(voiceFilesProvider.notifier)
+              ).read(voiceFilesProvider(deviceSpeechModel).notifier)
               as _Files;
       await tester.tap(find.text('Download the voices (340 MB)'));
       await settle(tester);
@@ -585,7 +654,7 @@ void main() {
     await settle(tester);
     await showBars(tester);
     final bar = tester.getRect(find.byType(ListeningBar));
-    for (final up in [2.0, 36.0]) {
+    for (final up in [2.0, 12.0]) {
       await tester.dragFrom(
         Offset(bar.center.dx, bar.bottom - up),
         const Offset(0, -200),
@@ -593,9 +662,9 @@ void main() {
       await settle(tester);
       expect(tester.getRect(find.byType(ListeningBar)), bar);
     }
-    // From its upper half it is still dragged.
+    // From a little higher, at the bar's own lower edge, it is dragged.
     await tester.dragFrom(
-      Offset(bar.center.dx, bar.top + 20),
+      Offset(bar.center.dx, bar.bottom - 16),
       const Offset(0, -200),
     );
     await settle(tester);
@@ -603,6 +672,38 @@ void main() {
       tester.getRect(find.byType(ListeningBar)).top,
       lessThan(bar.top - 150),
     );
+    await unmount(tester);
+  });
+
+  testWidgets('the voice’s bar is dragged by its buttons, also after holding '
+      'one down', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await tester.tap(listen);
+    await settle(tester);
+    double top() => tester.getRect(find.byType(ListeningBar)).top;
+    for (final button in [
+      find.byTooltip('Voice and speed'),
+      find.byTooltip('Next sentence'),
+      play,
+    ]) {
+      for (final hold in [Duration.zero, const Duration(seconds: 1)]) {
+        for (final by in [-100.0, 100.0]) {
+          final before = top();
+          final finger = await tester.startGesture(tester.getCenter(button));
+          await tester.pump(hold);
+          for (var i = 0; i < 5; i++) {
+            await finger.moveBy(Offset(0, by / 5));
+            await tester.pump();
+          }
+          await finger.up();
+          await settle(tester);
+          expect(top(), moreOrLessEquals(before + by), reason: '$button $hold');
+        }
+      }
+    }
+    expect(speech.said, isEmpty);
     await unmount(tester);
   });
 
@@ -678,6 +779,12 @@ void main() {
     Finder arrow(IconData icon) =>
         find.descendant(of: wayBack, matching: find.byIcon(icon));
     expect(arrow(Icons.arrow_back), findsOneWidget);
+    Color? color(Finder button) => tester
+        .widget<IconButton>(
+          find.ancestor(of: button, matching: find.byType(IconButton)),
+        )
+        .color;
+    expect(color(arrow(Icons.arrow_back)), color(find.byIcon(Icons.tune)));
     expect(tester.getCenter(find.byTooltip('Voice and speed')), settings);
     await tester.tap(wayBack);
     await comeAlong(tester);
@@ -1284,6 +1391,318 @@ void main() {
         await leave(tester);
       }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+      testWidgets('the press that ends it is answered at once', (tester) async {
+        await read(tester);
+        await press(tester, 'pause');
+        await settle(tester);
+        await press(tester, 'ask');
+        await settle(tester);
+        final hold = backend.hold = Completer<void>();
+        await press(tester, 'play');
+        await settle(tester);
+        await settle(tester);
+        expect(speech.said.last, 'Just a moment.');
+        // Pressed once more it doesn't go on with the book.
+        expect(shown('playing'), isFalse);
+        expect(shown('asking'), isTrue);
+        await press(tester, 'play');
+        await settle(tester);
+        expect(speech.said.last, 'Just a moment.');
+        expect(find.byTooltip('Read the answer aloud'), findsOneWidget);
+
+        // The answer doesn't wait for it to end.
+        hold.complete();
+        await settle(tester);
+        await settle(tester);
+        expect(speech.said.last, 'The narrator.');
+        expect(shown('playing'), isTrue);
+        expect(shown('asking'), isFalse);
+        speech.speakNext();
+        await settle(tester);
+        expect(shown('playing'), isFalse);
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('a press sends what is spoken into the panel’s field too', (
+        tester,
+      ) async {
+        backend = QueueBackend([
+          mpa.ToolTurn(text: 'The narrator.'),
+          mpa.ToolTurn(text: 'He is a hunter.'),
+        ]);
+        await read(tester);
+        await tester.tap(ask);
+        await settle(tester);
+        await tester.tap(ask);
+        await settle(tester);
+        await settle(tester);
+        // On the screen one sees that it was heard.
+        expect(speech.said, isNot(contains('Just a moment.')));
+        speech.speakNext();
+        await settle(tester);
+
+        dictation.says = 'What does he do?';
+        dictation.writesAlong = true;
+        await tester.tap(find.byTooltip('Speak'));
+        await settle(tester);
+        expect(shown('asking'), isTrue);
+        // Words that are in the field already count as spoken.
+        dictation.sayAlong('What does he do?');
+        await settle(tester);
+        expect(find.text('What does he do?'), findsOneWidget);
+        await press(tester, 'play');
+        await settle(tester);
+        await settle(tester);
+        expect(backend.requests.last.last.content, 'What does he do?');
+        expect(speech.said, contains('Just a moment.'));
+        expect(speech.said.last, 'He is a hunter.');
+
+        // With nothing heard nothing is sent.
+        speech.speakNext();
+        await settle(tester);
+        dictation.says = '';
+        await tester.tap(find.byTooltip('Speak'));
+        await settle(tester);
+        await press(tester, 'play');
+        await settle(tester);
+        expect(backend.requests, hasLength(2));
+        await tester.pump(const Duration(seconds: 10));
+        await leave(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      group('a small change', () {
+        mpa.ToolTurn change(Map<int, String> lines, {String text = ''}) =>
+            mpa.ToolTurn(
+              text: text,
+              toolCalls: [
+                for (final MapEntry(key: number, value: line) in lines.entries)
+                  mpa.ToolCall(
+                    id: 'edit-$number-${line.hashCode}',
+                    name: 'edit_translation',
+                    arguments: {
+                      'from': 'c1.$number',
+                      'lines': [line],
+                    },
+                  ),
+              ],
+            );
+
+        /// Asks for the change, up to where the voice starts to tell of it.
+        Future<void> request(WidgetTester tester) async {
+          await read(tester);
+          await press(tester, 'pause');
+          await settle(tester);
+          await press(tester, 'ask');
+          await settle(tester);
+          await press(tester, 'play');
+          await settle(tester);
+          await settle(tester);
+        }
+
+        /// The voice reads on until it waits for something.
+        Future<void> hearOut(WidgetTester tester) async {
+          for (var i = 0; i < 12 && shown('playing'); i++) {
+            speech.speakNext();
+            await settle(tester);
+          }
+          await settle(tester);
+        }
+
+        Finder text(String words) => find.textContaining(words);
+
+        testWidgets('is read without its paragraph, and approved by voice', (
+          tester,
+        ) async {
+          backend = QueueBackend([
+            change({1: 'He ran.'}, text: 'It is he.'),
+            mpa.ToolTurn(text: 'Done, it says so now.'),
+          ]);
+          await request(tester);
+          expect(speech.said.last, 'It is he.');
+          sent.removeWhere((call) => call.method == 'chime');
+          await hearOut(tester);
+          expect(speech.said, contains('He ran.'));
+          expect(speech.said.last, 'Approve it, or reject it?');
+          expect(chimed(), isTrue);
+          expect(dictation.isOn, isTrue);
+          expect(shown('asking'), isTrue);
+          expect(text('Say “approve it” or “reject it”'), findsOneWidget);
+          expect(backend.requests, hasLength(1));
+
+          dictation.writesAlong = true;
+          dictation.sayAlong('Approve.');
+          await settle(tester);
+          await settle(tester);
+          expect(dictation.isOn, isFalse);
+          expect(speech.said.last, 'Changed.');
+          expect(backend.requests, hasLength(2));
+          // That it is done was said already.
+          await hearOut(tester);
+          expect(speech.said.last, 'Changed.');
+          expect(shown('asking'), isFalse);
+          // The next press goes on with the book, in the new words.
+          await press(tester, 'play');
+          await settle(tester);
+          expect(speech.said.last, 'He ran.');
+          await leave(tester);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+        testWidgets('one press approves and two reject, one change after the '
+            'other', (tester) async {
+          backend = QueueBackend([
+            change({1: 'He ran.', 2: 'She ran.'}),
+            mpa.ToolTurn(text: 'What should it be?'),
+          ]);
+          await request(tester);
+          await hearOut(tester);
+          expect(speech.said, contains('He ran.'));
+          expect(speech.said, isNot(contains('She ran.')));
+          await press(tester, 'play');
+          await settle(tester);
+          expect(speech.said.last, 'Changed.');
+          await hearOut(tester);
+          expect(speech.said, contains('She ran.'));
+          expect(dictation.isOn, isTrue);
+          expect(backend.requests, hasLength(1));
+          await press(tester, 'previous');
+          await settle(tester);
+          await settle(tester);
+          expect(speech.said, contains('It stays as it was.'));
+          expect(speech.said.last, 'What should it be?');
+          final results = backend.requests.last
+              .where((message) => message.toolCallId != null)
+              .map((message) => message.content)
+              .toList();
+          expect(results.first, contains('The user has approved'));
+          expect(results.last, contains('rejected'));
+          await leave(tester);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+        testWidgets('what is said after reject has the AI try again', (
+          tester,
+        ) async {
+          backend = QueueBackend([
+            change({1: 'He ran.'}),
+            change({1: 'Haruka ran.'}),
+            mpa.ToolTurn(text: 'Done.'),
+          ]);
+          await request(tester);
+          dictation.says = 'Reject. It was Haruka.';
+          await hearOut(tester);
+          dictation.dictation.finish();
+          await settle(tester);
+          await settle(tester);
+          expect(
+            backend.requests.last.last.content,
+            contains('"It was Haruka."'),
+          );
+          await hearOut(tester);
+          expect(speech.said, contains('Haruka ran.'));
+          await press(tester, 'play');
+          await settle(tester);
+          await settle(tester);
+          expect(speech.said.last, 'Changed.');
+          await leave(tester);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+        testWidgets('anything else changes nothing: it asks once more, and '
+            'leaves it for the screen', (tester) async {
+          backend = QueueBackend([
+            change({1: 'He ran.'}),
+            mpa.ToolTurn(text: 'Done.'),
+          ]);
+          await request(tester);
+          dictation.says = 'Yes, I approve of him.';
+          await hearOut(tester);
+          dictation.dictation.finish();
+          await settle(tester);
+          expect(speech.said.last, 'Say “approve it” or “reject it”.');
+          await hearOut(tester);
+          expect(dictation.isOn, isTrue);
+          // Nothing is said at all.
+          dictation.says = '';
+          await tester.pump(const Duration(seconds: 10));
+          await settle(tester);
+          expect(dictation.isOn, isFalse);
+          expect(speech.said.last, 'The change waits on the screen.');
+          expect(backend.requests, hasLength(1));
+          await hearOut(tester);
+          // It is still there, and a press goes on with the book as it was.
+          expect(find.text('Approve'), findsOneWidget);
+          await press(tester, 'play');
+          await settle(tester);
+          expect(speech.said.last, startsWith('Paragraph 1 of'));
+          await leave(tester);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+        testWidgets('a call or a tap on the card ends the asking', (
+          tester,
+        ) async {
+          backend = QueueBackend([
+            change({1: 'He ran.'}),
+            mpa.ToolTurn(text: 'Done.'),
+          ]);
+          await request(tester);
+          await hearOut(tester);
+          await press(tester, 'pause');
+          await settle(tester);
+          expect(dictation.isOn, isFalse);
+          expect(backend.requests, hasLength(1));
+          expect(speech.said.last, 'Approve it, or reject it?');
+          await tester.tap(find.text('Approve'));
+          await settle(tester);
+          expect(backend.requests, hasLength(2));
+          expect(speech.said.last, 'Approve it, or reject it?');
+          await leave(tester);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+        testWidgets('many are left for the screen', (tester) async {
+          backend = QueueBackend([
+            change({
+              for (final n in [1, 2, 3, 4]) n: 'He ran $n miles.',
+            }, text: 'All of them are he.'),
+          ]);
+          await request(tester);
+          await hearOut(tester);
+          expect(
+            speech.said.last,
+            'There are 4 changes to look at on the screen.',
+          );
+          expect(speech.said, isNot(contains('He ran 1 miles.')));
+          expect(dictation.isOn, isFalse);
+          await leave(tester);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+        testWidgets('works with the screen off', (tester) async {
+          backend = QueueBackend([
+            change({1: 'He ran.'}),
+            mpa.ToolTurn(text: 'Done.'),
+          ]);
+          await read(tester);
+          await press(tester, 'microphone', true);
+          addTearDown(() => press(tester, 'microphone', false));
+          await press(tester, 'pause');
+          await settle(tester);
+          turnScreen(tester, on: false);
+          await press(tester, 'ask');
+          await unseen(tester);
+          await press(tester, 'play');
+          await unseen(tester);
+          for (var i = 0; i < 12 && shown('playing'); i++) {
+            speech.speakNext();
+            await unseen(tester);
+          }
+          expect(speech.said.last, 'Approve it, or reject it?');
+          expect(dictation.isOn, isTrue);
+          await press(tester, 'play');
+          await unseen(tester);
+          expect(speech.said.last, 'Changed.');
+          turnScreen(tester, on: true);
+          await settle(tester);
+          await leave(tester);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+      });
+
       testWidgets('two presses forget it', (tester) async {
         await read(tester);
         await press(tester, 'pause');
@@ -1298,6 +1717,33 @@ void main() {
         expect(speech.said.length, said);
         await leave(tester);
       }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    });
+
+    testWidgets('the words of a question are over the bar as they are spoken', (
+      tester,
+    ) async {
+      dictation.writesAlong = true;
+      await read(tester);
+      await tester.tap(ask);
+      await settle(tester);
+      expect(find.text('Ask your question, then tap again'), findsOneWidget);
+      expect(find.byType(VoiceWaveform), findsOneWidget);
+      dictation.sayAlong('Who is');
+      await settle(tester);
+      expect(find.text('Who is'), findsOneWidget);
+      dictation.sayAlong('Who is that ${'very ' * 80}old man?');
+      await settle(tester);
+      // Of a long one the end is seen.
+      final chip = tester.getRect(find.byType(DictationChip));
+      final words = tester.getRect(find.textContaining('old man?'));
+      expect(words.height, greaterThan(chip.height));
+      expect(words.bottom, lessThan(chip.bottom));
+      await tester.tap(ask);
+      await settle(tester);
+      expect(find.byType(VoiceWaveform), findsNothing);
+      expect(backend.requests, hasLength(1));
+      await tester.pump(const Duration(seconds: 10));
+      await leave(tester);
     });
 
     testWidgets('without a model to ask it says so before recording', (

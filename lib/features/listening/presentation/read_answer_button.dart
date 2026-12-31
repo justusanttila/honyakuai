@@ -3,14 +3,27 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/book_listening.dart';
+import 'edits_aloud.dart';
 
 /// The voice reading the book, for the answers of the AI shown over its page.
 /// Elsewhere there is none, and their buttons aren't there.
 class AnswerVoice extends InheritedNotifier<BookListening> {
-  const AnswerVoice({super.key, super.notifier, required super.child});
+  const AnswerVoice({
+    super.key,
+    super.notifier,
+    this.edits,
+    required super.child,
+  });
+
+  /// Has the voice ask about the changes the AI proposes, in a build that
+  /// hears the answer.
+  final EditsAloud? edits;
 
   static BookListening? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AnswerVoice>()?.notifier;
+
+  static EditsAloud? editsOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AnswerVoice>()?.edits;
 
   /// The voice as it is now, for what happens outside of a build.
   static BookListening? find(BuildContext context) =>
@@ -39,7 +52,7 @@ class ReadAnswerButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final voice = AnswerVoice.of(context);
     if (voice == null || !voice.isOn) return const SizedBox.shrink();
-    final reads = voice.aside != null;
+    final reads = voice.aside != null && !voice.givesWay;
     final loads = reads && voice.status == ListeningStatus.preparing;
     final answer = this.answer;
     return IconButton(

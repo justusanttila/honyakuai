@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:honyakuai/core/beta.dart';
 import 'package:honyakuai/features/listening/data/speech_output.dart';
 import 'package:honyakuai/features/listening/domain/listening_settings.dart';
 import 'package:read_aloud/read_aloud.dart';
@@ -28,13 +29,15 @@ const _online = ListeningSettings(
 
 /// A voice on the device that is done with a sentence when the test says so.
 class _SlowEngine extends SpeechEngine {
+  _SlowEngine([this.model = deviceSpeechModel]);
+
   final asked = <String, Completer<void>>{};
   var _making = 0;
   var most = 0;
   var closed = false;
 
   @override
-  SpeechModel get model => deviceSpeechModel;
+  final SpeechModel model;
 
   @override
   bool get variesByTake => true;
@@ -107,6 +110,30 @@ void main() {
       expect(without.voice, 'tilly');
       expect(without.ownVoices, isEmpty);
       expect(without.favorites, {'hugh'});
+    });
+
+    test('know the voice of each model on the device', () {
+      betaForTesting = {'pocket'};
+      addTearDown(() => betaForTesting = null);
+      final pocket = const ListeningSettings(
+        voice: 'hugh',
+        speed: 1.2,
+      ).withOwn('own-1', 'Grandpa').onDevice(SpeechModel.pocket);
+      expect(pocket.voice, 'anna');
+      expect(pocket.pace, 1);
+      expect(pocket.deviceVoices.map((v) => v.id), isNot(contains('own-1')));
+      final back = stored(pocket.copyWith(voice: 'alba').toJson());
+      expect((back.device.id, back.voice), ('pocket', 'alba'));
+      expect(back.ownWords?.id, 'pocket');
+      final phonon = back.onDevice(deviceSpeechModel);
+      expect((phonon.voice, phonon.pace), ('hugh', 1.2));
+      expect(phonon.ownWords, isNull);
+      expect(phonon.onDevice(SpeechModel.pocket).voice, 'alba');
+
+      // A build without it reads with the usual one.
+      betaForTesting = {};
+      final public = stored(back.toJson());
+      expect((public.device.id, public.voice), (deviceSpeechModel.id, 'tilly'));
     });
 
     test('of a service that is gone fall back on the device', () {
@@ -190,12 +217,45 @@ void main() {
     );
   });
 
+  test('another model on the device takes the place of the one before, and '
+      'is given syllables as it needs them', () async {
+    final engines = <_SlowEngine>[];
+    final output = VoiceOutput(
+      store: () => throw StateError('the engine is the test\'s'),
+      apiKey: (_) async => null,
+      openEngine: (model) async {
+        expect(engines.every((engine) => engine.closed), isTrue);
+        engines.add(_SlowEngine(model));
+        return engines.last;
+      },
+    );
+    Future<String> asked(ListeningSettings settings) async {
+      await output.open(settings, spellings: {'omui': 'oh-moo-ee'});
+      final read = output.read('Omui came in.', settings).first;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      final MapEntry(:key, :value) = engines.last.asked.entries.single;
+      value.complete();
+      await read;
+      return key;
+    }
+
+    const phonon = ListeningSettings();
+    expect(await asked(phonon), 'ohmooee came in.');
+    expect(
+      await asked(phonon.onDevice(SpeechModel.pocket)),
+      'oh-moo-ee came in.',
+    );
+    expect(engines.map((e) => e.model.id), [deviceSpeechModel.id, 'pocket']);
+    await output.close();
+    expect(engines.last.closed, isTrue);
+  });
+
   test('the device makes one sentence at a time, also after a skip', () async {
     final engine = _SlowEngine();
     final output = VoiceOutput(
       store: () => throw StateError('the engine is the test\'s'),
       apiKey: (_) async => null,
-      openEngine: () async => engine,
+      openEngine: (_) async => engine,
     );
     const settings = ListeningSettings();
     Future<void> settle() =>

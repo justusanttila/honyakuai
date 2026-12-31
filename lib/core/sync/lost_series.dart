@@ -50,6 +50,7 @@ Future<bool> foldEmptySeries(
             ),
   ]);
   await db.wordReadingsDao.copy(from: from, into: into);
+  await db.voiceReadingsDao.copy(from: from, into: into);
   await db.shelvesDao.copyShelves(from, into);
   await db.projectsDao.deleteProject(from);
   return true;

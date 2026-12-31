@@ -48,7 +48,6 @@ dependencies:
   xml: ^6.6.1
   async: ^2.13.1
   crypto: ^3.0.8
-  tiktoken: 1.0.3
 
   # The shared packages below are pinned to a commit, so a push to one of
   # them can't change a build of this app. CI and the builds check out each
@@ -95,12 +94,12 @@ dependencies:
   read_aloud:
     git:
       url: https://github.com/justusanttila/read_aloud.git
-      ref: 5a3d182bf782ea82926e540569fd284ea9816821
+      ref: 9a319962eefbdd9863d412cd918d7e3892b3a622
   # Writes down what the user says (lib/features/dictation, in beta)
   speech_input:
     git:
       url: https://github.com/justusanttila/speech_input.git
-      ref: 3347130f46bc303e5886ff3efce7ccff7674d33c
+      ref: 055e162c056b17c5ee564800d24fe7f24473018b
   # Keeps the screen on while listening
   wakelock_plus: ^1.8.0
   package_info_plus: ^10.2.2

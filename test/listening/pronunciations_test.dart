@@ -5,6 +5,8 @@ import 'package:honyakuai/core/database/app_database.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/listening/domain/pronunciations.dart';
 
+import 'package:read_aloud/read_aloud.dart' show SpeechModel;
+
 import '../helpers/queue_backend.dart';
 import '../helpers/texts.dart';
 
@@ -65,6 +67,32 @@ void main() {
       expect(await words.watchSeries().first, isEmpty);
       await words.remove((await words.watchEverywhere().first).single);
       expect(await alone.spellings, isEmpty);
+    });
+
+    test('of a voice with its own are kept apart from the others', () async {
+      final own = await Pronunciations.ofBook(
+        db,
+        'book',
+        voice: SpeechModel.pocket,
+      );
+      await words.save('Omui', 'oh-moo-ee', everywhere: false);
+      await words.save('Lyra', 'lie-ra', everywhere: true);
+      expect(await own.spellings, isEmpty);
+      await own.save('lyra', 'leer-a', everywhere: true);
+      expect((await own.missing()).map((w) => w.word), ['Omui']);
+
+      await own.copyMissing();
+      expect(await own.missing(), isEmpty);
+      expect(await own.spellings, {'omui': 'oh-moo-ee', 'lyra': 'leer-a'});
+      await own.save('Omui', 'oh-mwee', everywhere: true);
+      expect((await own.of('omui'))!.everywhere, isTrue);
+      expect(await own.watchSeries().first, isEmpty);
+      await own.remove((await own.of('Lyra'))!);
+      expect(await own.spellings, {'omui': 'oh-mwee'});
+      expect(await words.spellings, {'omui': 'oh-moo-ee', 'lyra': 'lie-ra'});
+
+      expect(own.spelledOut('Omui.', 'Omui', 'oh-moo-ee'), 'oh-moo-ee.');
+      expect(words.spelledOut('Omui.', 'Omui', 'oh-moo-ee'), 'ohmooee.');
     });
 
     test('are not what an earlier build learned from the AI', () async {

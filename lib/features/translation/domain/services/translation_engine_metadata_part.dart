@@ -75,10 +75,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
     );
     final toolPrompt =
         '$prompt\n\nSubmit the result by calling the $submitMetadataToolName tool.';
-    final inputTokenCount = TranslationEngine._countTokens(
-      toolPrompt,
-      model: aiService.model,
-    );
+    final inputTokenCount = countTextTokens(toolPrompt);
     try {
       final args = await aiService.generateWithToolCall(
         messages: [
@@ -91,14 +88,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
         temperature: temperature,
         cancelToken: cancelToken,
       );
-      return result(
-        args,
-        inputTokenCount,
-        TranslationEngine._countTokens(
-          jsonEncode(args),
-          model: aiService.model,
-        ),
-      );
+      return result(args, inputTokenCount, countTextTokens(jsonEncode(args)));
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) rethrow;
       AppLogger().w('Metadata tool call failed, falling back to text: $e');
@@ -109,11 +99,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
       // The model answered in text; it may still be the JSON asked for.
       final parsed = parseJsonAnswer(e.text);
       if (parsed != null) {
-        return result(
-          parsed,
-          inputTokenCount,
-          TranslationEngine._countTokens(e.text, model: aiService.model),
-        );
+        return result(parsed, inputTokenCount, countTextTokens(e.text));
       }
       AppLogger().w('Metadata tool not called, asking for text: $e');
     } catch (e) {
@@ -121,10 +107,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
     }
   }
 
-  final inputTokenCount = TranslationEngine._countTokens(
-    prompt,
-    model: aiService.model,
-  );
+  final inputTokenCount = countTextTokens(prompt);
 
   final response = await aiService.generateCompletion(
     messages: [
@@ -134,10 +117,7 @@ Future<MetadataTranslationResult> _translateMetadataImpl({
     temperature: temperature,
     cancelToken: cancelToken,
   );
-  final outputTokenCount = TranslationEngine._countTokens(
-    response,
-    model: aiService.model,
-  );
+  final outputTokenCount = countTextTokens(response);
 
   final parsed = parseJsonAnswer(response);
   if (parsed == null) {

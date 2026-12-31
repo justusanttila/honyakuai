@@ -59,6 +59,10 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
 
   BookListening get _listening => widget.listening;
 
+  /// The model whose voices on the device are shown. It only reads once they
+  /// are downloaded.
+  late SpeechModel _shown = ref.read(listeningSettingsProvider).device;
+
   /// Whether another key is being entered in place of the one there is.
   bool _changesKey = false;
 
@@ -107,7 +111,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     if (settings.service != service) return;
     final bool ready;
     if (service == null) {
-      ready = ref.read(voiceFilesProvider).isReady;
+      ready = ref.read(voiceFilesProvider(settings.device)).isReady;
     } else {
       final key = await ref
           .read(settingsServiceProvider)
@@ -121,6 +125,24 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     } else if (wasChosen) {
       _listening.again();
     }
+  }
+
+  /// Shows the voices of [model], and reads with them once they are there: at
+  /// once, or after their download. Until then the old ones read on.
+  void _look(SpeechModel model) {
+    setState(() => _shown = model);
+    unawaited(_useShown());
+  }
+
+  Future<void> _useShown() async {
+    final model = _shown;
+    final files = ref.read(voiceFilesProvider(model).notifier);
+    final ready = (await files.look()).isReady;
+    if (!mounted || !ready || model.id != _shown.id) return;
+    if (ref.read(listeningSettingsProvider).device.id == model.id) return;
+    ref.read(listeningSettingsProvider.notifier).useOnDevice(model);
+    if (_listening.isTrying) return _hearChange();
+    await _goOver(null, wasChosen: true);
   }
 
   Future<void> _saveKey(OnlineSpeechService service, String key) async {
@@ -158,7 +180,9 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
       ),
     );
     if (sure != true || !mounted) return;
-    await ref.read(voiceFilesProvider.notifier).removeVoice(voice.id);
+    await ref
+        .read(voiceFilesProvider(deviceSpeechModel).notifier)
+        .removeVoice(voice.id);
     if (mounted) _hearChange();
   }
 
@@ -206,6 +230,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     final words = await Pronunciations.ofBook(
       ref.read(databaseProvider),
       widget.bookId,
+      voice: ref.read(listeningSettingsProvider).ownWords,
     );
     if (!mounted) return;
     await Navigator.push(
@@ -325,16 +350,44 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
     ThemeData theme,
     TextStyle? quiet,
   ) {
-    final files = ref.watch(voiceFilesProvider);
+    final files = ref.watch(voiceFilesProvider(_shown));
+    final models = deviceSpeechModels;
     return [
+      if (models.length > 1) ...[
+        SegmentedButton<String>(
+          key: const Key('listening-device-model'),
+          showSelectedIcon: false,
+          segments: [
+            for (final model in models)
+              ButtonSegment(
+                value: model.id,
+                label: Text(deviceModelName(model)),
+              ),
+          ],
+          selected: {_shown.id},
+          onSelectionChanged: (chosen) =>
+              _look(models.firstWhere((model) => model.id == chosen.single)),
+        ),
+        if (_shown.id == SpeechModel.pocket.id)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Beta. Voices by Kyutai. They need a faster device than '
+              'Phonon’s, and read at their own pace only.',
+              style: quiet,
+            ),
+          ),
+        const SizedBox(height: 16),
+      ],
       if (files.error case final error?)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Text(error, style: TextStyle(color: theme.colorScheme.error)),
         ),
-      if (files.isReady)
+      // The one that reads changes a moment after the files are found.
+      if (files.isReady && settings.device.id == _shown.id)
         ..._deviceVoices(settings, theme, quiet)
-      else
+      else if (!files.isReady)
         ..._download(files, quiet),
     ];
   }
@@ -468,7 +521,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
       };
 
   List<Widget> _download(VoiceFiles files, TextStyle? quiet) {
-    final notifier = ref.read(voiceFilesProvider.notifier);
+    final notifier = ref.read(voiceFilesProvider(_shown).notifier);
     if (files.progress case final progress?) {
       return [
         LinearProgressIndicator(value: progress),
@@ -599,26 +652,28 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         voice,
         (voice) => _change(voice: voice.id),
       ),
-      Wrap(
-        children: [
-          TextButton.icon(
-            icon: const Icon(Icons.add),
-            label: const Text('Add your own voice'),
-            onPressed: _addVoice,
-          ),
-          if (settings.ownVoices.contains(voice))
+      if (settings.device.id == deviceSpeechModel.id)
+        Wrap(
+          children: [
             TextButton.icon(
-              icon: const Icon(Icons.delete_outline),
-              label: Text('Remove ${voice.name}'),
-              onPressed: () => _removeVoice(voice),
+              icon: const Icon(Icons.add),
+              label: const Text('Add your own voice'),
+              onPressed: _addVoice,
             ),
-        ],
-      ),
+            if (settings.ownVoices.contains(voice))
+              TextButton.icon(
+                icon: const Icon(Icons.delete_outline),
+                label: Text('Remove ${voice.name}'),
+                onPressed: () => _removeVoice(voice),
+              ),
+          ],
+        ),
       const SizedBox(height: 8),
-      ..._speedSlider(settings, theme, quiet, (
-        min: deviceSpeechModel.slowest,
-        max: deviceSpeechModel.fastest,
-      )),
+      if (settings.device.hasSpeed)
+        ..._speedSlider(settings, theme, quiet, (
+          min: settings.device.slowest,
+          max: settings.device.fastest,
+        )),
       _afterPause(settings),
       _words,
       const SizedBox(height: 8),
@@ -630,7 +685,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
           onPressed: () async {
             // Windows doesn't delete files that are in use.
             await _listening.release();
-            await ref.read(voiceFilesProvider.notifier).delete();
+            await ref.read(voiceFilesProvider(_shown).notifier).delete();
           },
         ),
       ),

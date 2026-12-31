@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:speech_input/speech_input.dart';
 
+import '../../dictation/presentation/voice_waveform.dart';
 import '../../reader/presentation/reader_settings.dart';
 import '../domain/book_listening.dart';
 
@@ -40,23 +42,22 @@ class ListeningBar extends StatelessWidget {
   /// under it.
   static const height = 84.0;
 
+  /// How far that curve stands out under the rest of the bar.
+  static const curveUnder = (height - _BarShape._barHeight) / 2;
+
   /// Just the room its buttons need, three on each side of the play button,
   /// so that it covers little of the page.
   static const _maxWidth = 344.0;
 
   @override
   Widget build(BuildContext context) {
-    Widget button(
-      String tooltip,
-      Widget icon,
-      VoidCallback onPressed, {
-      Color? color,
-    }) => IconButton(
-      tooltip: tooltip,
-      icon: icon,
-      color: color ?? colors.muted,
-      onPressed: onPressed,
-    );
+    Widget button(String tooltip, Widget icon, VoidCallback onPressed) =>
+        IconButton(
+          tooltip: tooltip,
+          icon: icon,
+          color: colors.muted,
+          onPressed: onPressed,
+        );
     // The middle place is kept while it is empty, so that the others stay
     // where they are when the arrow comes and goes.
     Widget side(Widget first, Widget? middle, Widget last) => Expanded(
@@ -91,7 +92,6 @@ class ListeningBar extends StatelessWidget {
                       'Back to where the voice was',
                       Icon(isBefore ? Icons.arrow_back : Icons.arrow_forward),
                       onPressed,
-                      color: colors.text,
                     ),
                     null => null,
                   },
@@ -272,6 +272,79 @@ class ListeningChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Text(text, style: TextStyle(color: colors.muted)),
     ),
+  );
+}
+
+/// What is heard of a question asked aloud: bars that follow the voice, and
+/// under them the words as far as they are written down.
+class DictationChip extends StatelessWidget {
+  const DictationChip({
+    super.key,
+    required this.dictation,
+    required this.colors,
+  });
+
+  final Dictation dictation;
+  final ReaderColors colors;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([dictation, dictation.draft]),
+    builder: (context, _) {
+      final draft = dictation.draft.value;
+      final records = dictation.status == DictationStatus.recording;
+      if (!records && draft.isEmpty) {
+        return ListeningChip(
+          colors: colors,
+          text: dictation.status == DictationStatus.writing
+              ? 'Writing it down…'
+              : 'Starting the microphone…',
+        );
+      }
+      return Material(
+        color: colors.bar,
+        elevation: 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: colors.muted.withValues(alpha: 0.35)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (records) ...[
+                VoiceWaveform(
+                  level: dictation.level,
+                  color: colors.text,
+                  width: 180,
+                  height: 28,
+                ),
+                const SizedBox(height: 8),
+              ],
+              // Of a long question the end is seen.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 480,
+                  maxHeight: MediaQuery.textScalerOf(context).scale(84),
+                ),
+                child: SingleChildScrollView(
+                  reverse: true,
+                  child: Text(
+                    draft.isEmpty ? 'Ask your question, then tap again' : draft,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: draft.isEmpty ? colors.muted : colors.text,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
   );
 }
 

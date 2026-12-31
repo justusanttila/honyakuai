@@ -205,6 +205,26 @@ class SelectionPanelState extends ConsumerState<SelectionPanel>
       !_closing &&
       (_askKey.currentState?.followUp(question) ?? false);
 
+  /// What is written in the field for a question, if there is one now.
+  String? get question => switch (_view) {
+    _View.small => _question.text,
+    _View.ask => _askKey.currentState?.question,
+    _View.flag => null,
+  };
+
+  /// Sends that question, as the button in the field does.
+  bool sendQuestion() {
+    if (_closing || _opening) return false;
+    if (_view != _View.small) {
+      return _view == _View.ask &&
+          (_askKey.currentState?.sendQuestion() ?? false);
+    }
+    final text = _question.text.trim();
+    if (text.isEmpty || ref.read(aiServiceProvider) == null) return false;
+    unawaited(_openAsk(question: text));
+    return true;
+  }
+
   void _fieldFocusChanged() {
     if (_field.hasFocus) widget.onHold();
   }

@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:multi_provider_ai/multi_provider_ai.dart' as mpa;
-import 'package:tiktoken/tiktoken.dart';
 
 import 'context_pruning.dart';
 
@@ -24,9 +23,11 @@ int? turnContextTokens(mpa.ToolTurn turn) {
 
 /// [turn]'s answer counted with tiktoken (cl100k_base).
 int countReplyTokens(mpa.ToolTurn turn) {
-  var tokens = _count(turn.text) + _count(turn.thinking);
+  var tokens = countTextTokens(turn.text) + countTextTokens(turn.thinking);
   for (final call in turn.toolCalls) {
-    tokens += _count(call.name) + _count(jsonEncode(call.arguments));
+    tokens +=
+        countTextTokens(call.name) +
+        countTextTokens(jsonEncode(call.arguments));
   }
   return tokens;
 }
@@ -36,32 +37,22 @@ int countReplyTokens(mpa.ToolTurn turn) {
 /// says the turn wrote in all. What the provider counted beyond this was
 /// thinking, shown or hidden.
 int countWrittenTokens(mpa.ToolTurn turn) {
-  var tokens = _count(turn.text);
+  var tokens = countTextTokens(turn.text);
   for (final call in turn.toolCalls) {
-    tokens += _count(call.name) + _count(jsonEncode(call.arguments));
+    tokens +=
+        countTextTokens(call.name) +
+        countTextTokens(jsonEncode(call.arguments));
   }
   final reported = turn.outputTokens;
   return reported != null && reported < tokens ? reported : tokens;
 }
 
-/// [text] counted with tiktoken (cl100k_base).
-int countTextTokens(String text) => _count(text);
-
-Tiktoken? _encoder;
-
-Tiktoken _cl100k() {
-  try {
-    return getEncoding('cl100k_base');
-  } catch (_) {
-    return getEncoding('cl100kBase');
-  }
-}
-
-int _count(String text) {
-  if (text.isEmpty) return 0;
-  final encoder = _encoder ??= _cl100k();
-  return encoder.encodeOrdinary(text).length;
-}
+/// [text] counted with tiktoken (cl100k_base). The table of its tokens is
+/// multi_provider_ai's: the one tiktoken brings is a map literal of 100,000
+/// entries, which sometimes crashes the Dart VM in tests and debug builds.
+/// OpenAI's old models had other tables; for them this is an estimate, as it
+/// is for everyone else's.
+int countTextTokens(String text) => mpa.TokenService.countTokens(text).tokens;
 
 /// How full one model conversation is, for the context meter.
 class ContextUsage {

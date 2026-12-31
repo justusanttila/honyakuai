@@ -1,8 +1,8 @@
 import 'package:read_aloud/read_aloud.dart';
 
-/// The model that makes the voices on the device. The compressed one sounds
-/// the same as the full one and is half the download.
-const deviceSpeechModel = SpeechModel.phononCompressed;
+import 'device_models.dart';
+
+export 'device_models.dart';
 
 /// A voice that a service makes, with what is needed to ask for it.
 typedef OnlineVoice = ({OnlineSpeechModel model, SpeechVoice voice});
@@ -11,6 +11,8 @@ typedef OnlineVoice = ({OnlineSpeechModel model, SpeechVoice voice});
 class ListeningSettings {
   const ListeningSettings({
     this.voice = 'tilly',
+    this.device = deviceSpeechModel,
+    this.otherVoices = const {},
     this.speed = 1,
     this.service,
     this.online = const {},
@@ -32,13 +34,26 @@ class ListeningSettings {
           if (voice case {'id': final String id, 'name': final String name})
             _ownVoice(id, name),
     ];
+    final device =
+        deviceSpeechModels
+            .where((model) => model.id == json['device'])
+            .firstOrNull ??
+        usual.device;
+    final others = json['otherVoices'];
     return ListeningSettings(
+      device: device,
       voice:
-          [
-            ...deviceSpeechModel.voices,
-            ...own,
-          ].where((voice) => voice.id == json['voice']).firstOrNull?.id ??
-          usual.voice,
+          _voicesOf(
+            device,
+            own,
+          ).where((voice) => voice.id == json['voice']).firstOrNull?.id ??
+          _usualVoice(device),
+      otherVoices: {
+        if (others is Map)
+          for (final MapEntry(:key, :value) in others.entries)
+            if ((key, value) case (final String model, final String voice))
+              model: voice,
+      },
       speed: speed is num
           ? speed.toDouble().clamp(minListeningSpeed, maxListeningSpeed)
           : usual.speed,
@@ -62,11 +77,20 @@ class ListeningSettings {
     );
   }
 
-  /// The voice on the device.
+  /// The voice on the device, one of [device]'s.
   final String voice;
+
+  /// The model that makes the voice on the device.
+  final SpeechModel device;
+
+  /// The voices last used of the models other than [device], by their ids.
+  final Map<String, String> otherVoices;
 
   /// 1 is the voice's own pace.
   final double speed;
+
+  /// The speed the voice reads at: [speed], unless it has only its own.
+  double get pace => service == null && !device.hasSpeed ? 1 : speed;
 
   /// The service that makes the voice, which has nothing to do with the one
   /// that translates. Null while the device does it.
@@ -91,11 +115,40 @@ class ListeningSettings {
   /// them here.
   final Set<String> favorites;
 
-  /// All that the device can read with.
-  List<SpeechVoice> get deviceVoices => [
-    ...deviceSpeechModel.voices,
-    ...ownVoices,
-  ];
+  /// All that [device] can read with.
+  List<SpeechVoice> get deviceVoices => _voicesOf(device, ownVoices);
+
+  static List<SpeechVoice> _voicesOf(
+    SpeechModel model,
+    List<SpeechVoice> own,
+  ) => [...model.voices, if (model.id == deviceSpeechModel.id) ...own];
+
+  static String _usualVoice(SpeechModel model) =>
+      model.id == deviceSpeechModel.id
+      ? const ListeningSettings().voice
+      // The one most like it.
+      : (model.voices.where((voice) => voice.id == 'anna').firstOrNull ??
+                model.voices.first)
+            .id;
+
+  /// With [model] making the voice on the device, in the one of its voices
+  /// that was used last.
+  ListeningSettings onDevice(SpeechModel model) {
+    if (model.id == device.id) return this;
+    final last = otherVoices[model.id];
+    return copyWith(
+      device: model,
+      voice: _voicesOf(model, ownVoices).any((voice) => voice.id == last)
+          ? last
+          : _usualVoice(model),
+      otherVoices: {...otherVoices, device.id: voice}..remove(model.id),
+    );
+  }
+
+  /// The model whose words are kept apart from those of the other voices,
+  /// if it is the one that reads.
+  SpeechModel? get ownWords =>
+      service == null && device.id != deviceSpeechModel.id ? device : null;
 
   /// With the voice [name] added as [id].
   ListeningSettings withOwn(String id, String name) =>
@@ -119,6 +172,8 @@ class ListeningSettings {
   /// given as a function.
   ListeningSettings copyWith({
     String? voice,
+    SpeechModel? device,
+    Map<String, String>? otherVoices,
     double? speed,
     OnlineSpeechService? Function()? service,
     Map<OnlineSpeechService, OnlineVoice>? online,
@@ -127,6 +182,8 @@ class ListeningSettings {
     Set<String>? favorites,
   }) => ListeningSettings(
     voice: voice ?? this.voice,
+    device: device ?? this.device,
+    otherVoices: otherVoices ?? this.otherVoices,
     speed: speed ?? this.speed,
     service: service == null ? this.service : service(),
     online: online ?? this.online,
@@ -137,6 +194,8 @@ class ListeningSettings {
 
   Map<String, Object?> toJson() => {
     'voice': voice,
+    if (device.id != deviceSpeechModel.id) 'device': device.id,
+    if (otherVoices.isNotEmpty) 'otherVoices': otherVoices,
     'speed': speed,
     'service': ?service?.id,
     if (!goesBack) 'goesBack': false,

@@ -826,6 +826,55 @@ void main() {
     expect((await db.wordReadingsDao.ofSeries(1)).single.word, 'Omui');
   });
 
+  test('the words of a voice with its own reach the other device, and go with '
+      'their series', () async {
+    final a = await device('a');
+    final b = await device('b');
+    final series = await a.db.projectsDao.createProject('Saga');
+    await a.db.voiceReadingsDao.save('pocket', series, 'Omui', 'oh-moo-ee');
+    await a.db.voiceReadingsDao.save('pocket', null, 'Lyra', 'lie-ra');
+    await b.db.voiceReadingsDao.save('pocket', null, 'lyra', 'leer-a');
+    for (final d in [a, b, a]) {
+      await d.sync.sync([libraryScope]);
+    }
+    final onB = (await b.db.select(b.db.projects).get())
+        .firstWhere((p) => p.name == 'Saga')
+        .id;
+    for (final (d, id) in [(a, series), (b, onB)]) {
+      final own = await d.db.voiceReadingsDao.of('pocket', id);
+      expect([for (final r in own) r.respelling], ['oh-moo-ee']);
+      final common = await d.db.voiceReadingsDao.of('pocket', null);
+      expect([for (final r in common) r.word.toLowerCase()], ['lyra']);
+    }
+
+    // They move along when an empty series is put away.
+    final into = await b.db.projectsDao.createProject('Other');
+    expect(await foldEmptySeries(b.db, from: onB, into: into), isTrue);
+    expect(await b.db.voiceReadingsDao.of('pocket', into), hasLength(1));
+    expect(await b.db.voiceReadingsDao.of('pocket', onB), isEmpty);
+  });
+
+  test('a database from version 36 can keep words for one voice', () async {
+    final file = File('${tmp.path}/v36.sqlite');
+    final first = AppDatabase.connect(DatabaseConnection(NativeDatabase(file)));
+    await first.wordReadingsDao.correctCommon('Lyra', 'lie-ra');
+    await first.close();
+    final db = AppDatabase.connect(
+      DatabaseConnection(
+        NativeDatabase(
+          file,
+          setup: (raw) => raw.execute(
+            'DROP TABLE voice_readings; PRAGMA user_version = 36;',
+          ),
+        ),
+      ),
+    );
+    addTearDown(db.close);
+    await db.voiceReadingsDao.save('pocket', null, 'Lyra', 'leer-a');
+    expect(await db.voiceReadingsDao.of('pocket', null), hasLength(1));
+    expect((await db.wordReadingsDao.common()).single.respelling, 'lie-ra');
+  });
+
   test('favorite voices reach the other device, and go there too', () async {
     final a = await device('a');
     final b = await device('b');

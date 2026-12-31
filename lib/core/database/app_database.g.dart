@@ -8768,6 +8768,519 @@ class FavoriteVoicesCompanion extends UpdateCompanion<FavoriteVoiceData> {
   }
 }
 
+class $VoiceReadingsTable extends VoiceReadings
+    with TableInfo<$VoiceReadingsTable, VoiceReadingData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $VoiceReadingsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _voiceMeta = const VerificationMeta('voice');
+  @override
+  late final GeneratedColumn<String> voice = GeneratedColumn<String>(
+    'voice',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta(
+    'projectId',
+  );
+  @override
+  late final GeneratedColumn<int> projectId = GeneratedColumn<int>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _everywhereMeta = const VerificationMeta(
+    'everywhere',
+  );
+  @override
+  late final GeneratedColumn<bool> everywhere = GeneratedColumn<bool>(
+    'everywhere',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("everywhere" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _wordMeta = const VerificationMeta('word');
+  @override
+  late final GeneratedColumn<String> word = GeneratedColumn<String>(
+    'word',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _respellingMeta = const VerificationMeta(
+    'respelling',
+  );
+  @override
+  late final GeneratedColumn<String> respelling = GeneratedColumn<String>(
+    'respelling',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    voice,
+    projectId,
+    everywhere,
+    word,
+    respelling,
+    updatedAt,
+    uid,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'voice_readings';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<VoiceReadingData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('voice')) {
+      context.handle(
+        _voiceMeta,
+        voice.isAcceptableOrUnknown(data['voice']!, _voiceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_voiceMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(
+        _projectIdMeta,
+        projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
+      );
+    }
+    if (data.containsKey('everywhere')) {
+      context.handle(
+        _everywhereMeta,
+        everywhere.isAcceptableOrUnknown(data['everywhere']!, _everywhereMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_everywhereMeta);
+    }
+    if (data.containsKey('word')) {
+      context.handle(
+        _wordMeta,
+        word.isAcceptableOrUnknown(data['word']!, _wordMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_wordMeta);
+    }
+    if (data.containsKey('respelling')) {
+      context.handle(
+        _respellingMeta,
+        respelling.isAcceptableOrUnknown(data['respelling']!, _respellingMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_respellingMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  VoiceReadingData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return VoiceReadingData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      voice: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}voice'],
+      )!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}project_id'],
+      ),
+      everywhere: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}everywhere'],
+      )!,
+      word: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}word'],
+      )!,
+      respelling: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}respelling'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
+    );
+  }
+
+  @override
+  $VoiceReadingsTable createAlias(String alias) {
+    return $VoiceReadingsTable(attachedDatabase, alias);
+  }
+}
+
+class VoiceReadingData extends DataClass
+    implements Insertable<VoiceReadingData> {
+  final int id;
+
+  /// The id of the model that makes the voice, such as `pocket`.
+  final String voice;
+
+  /// The series it is for. Null for one that is [everywhere], and for one
+  /// whose series isn't on this device, which isn't used.
+  final int? projectId;
+
+  /// Whether it is for every book.
+  final bool everywhere;
+  final String word;
+  final String respelling;
+  final DateTime updatedAt;
+
+  /// The row's id on every device, for sync (`drift_row_sync`).
+  final String? uid;
+  const VoiceReadingData({
+    required this.id,
+    required this.voice,
+    this.projectId,
+    required this.everywhere,
+    required this.word,
+    required this.respelling,
+    required this.updatedAt,
+    this.uid,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['voice'] = Variable<String>(voice);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<int>(projectId);
+    }
+    map['everywhere'] = Variable<bool>(everywhere);
+    map['word'] = Variable<String>(word);
+    map['respelling'] = Variable<String>(respelling);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
+    return map;
+  }
+
+  VoiceReadingsCompanion toCompanion(bool nullToAbsent) {
+    return VoiceReadingsCompanion(
+      id: Value(id),
+      voice: Value(voice),
+      projectId: projectId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(projectId),
+      everywhere: Value(everywhere),
+      word: Value(word),
+      respelling: Value(respelling),
+      updatedAt: Value(updatedAt),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
+    );
+  }
+
+  factory VoiceReadingData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return VoiceReadingData(
+      id: serializer.fromJson<int>(json['id']),
+      voice: serializer.fromJson<String>(json['voice']),
+      projectId: serializer.fromJson<int?>(json['projectId']),
+      everywhere: serializer.fromJson<bool>(json['everywhere']),
+      word: serializer.fromJson<String>(json['word']),
+      respelling: serializer.fromJson<String>(json['respelling']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      uid: serializer.fromJson<String?>(json['uid']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'voice': serializer.toJson<String>(voice),
+      'projectId': serializer.toJson<int?>(projectId),
+      'everywhere': serializer.toJson<bool>(everywhere),
+      'word': serializer.toJson<String>(word),
+      'respelling': serializer.toJson<String>(respelling),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'uid': serializer.toJson<String?>(uid),
+    };
+  }
+
+  VoiceReadingData copyWith({
+    int? id,
+    String? voice,
+    Value<int?> projectId = const Value.absent(),
+    bool? everywhere,
+    String? word,
+    String? respelling,
+    DateTime? updatedAt,
+    Value<String?> uid = const Value.absent(),
+  }) => VoiceReadingData(
+    id: id ?? this.id,
+    voice: voice ?? this.voice,
+    projectId: projectId.present ? projectId.value : this.projectId,
+    everywhere: everywhere ?? this.everywhere,
+    word: word ?? this.word,
+    respelling: respelling ?? this.respelling,
+    updatedAt: updatedAt ?? this.updatedAt,
+    uid: uid.present ? uid.value : this.uid,
+  );
+  VoiceReadingData copyWithCompanion(VoiceReadingsCompanion data) {
+    return VoiceReadingData(
+      id: data.id.present ? data.id.value : this.id,
+      voice: data.voice.present ? data.voice.value : this.voice,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      everywhere: data.everywhere.present
+          ? data.everywhere.value
+          : this.everywhere,
+      word: data.word.present ? data.word.value : this.word,
+      respelling: data.respelling.present
+          ? data.respelling.value
+          : this.respelling,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      uid: data.uid.present ? data.uid.value : this.uid,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VoiceReadingData(')
+          ..write('id: $id, ')
+          ..write('voice: $voice, ')
+          ..write('projectId: $projectId, ')
+          ..write('everywhere: $everywhere, ')
+          ..write('word: $word, ')
+          ..write('respelling: $respelling, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    voice,
+    projectId,
+    everywhere,
+    word,
+    respelling,
+    updatedAt,
+    uid,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is VoiceReadingData &&
+          other.id == this.id &&
+          other.voice == this.voice &&
+          other.projectId == this.projectId &&
+          other.everywhere == this.everywhere &&
+          other.word == this.word &&
+          other.respelling == this.respelling &&
+          other.updatedAt == this.updatedAt &&
+          other.uid == this.uid);
+}
+
+class VoiceReadingsCompanion extends UpdateCompanion<VoiceReadingData> {
+  final Value<int> id;
+  final Value<String> voice;
+  final Value<int?> projectId;
+  final Value<bool> everywhere;
+  final Value<String> word;
+  final Value<String> respelling;
+  final Value<DateTime> updatedAt;
+  final Value<String?> uid;
+  const VoiceReadingsCompanion({
+    this.id = const Value.absent(),
+    this.voice = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.everywhere = const Value.absent(),
+    this.word = const Value.absent(),
+    this.respelling = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.uid = const Value.absent(),
+  });
+  VoiceReadingsCompanion.insert({
+    this.id = const Value.absent(),
+    required String voice,
+    this.projectId = const Value.absent(),
+    required bool everywhere,
+    required String word,
+    required String respelling,
+    required DateTime updatedAt,
+    this.uid = const Value.absent(),
+  }) : voice = Value(voice),
+       everywhere = Value(everywhere),
+       word = Value(word),
+       respelling = Value(respelling),
+       updatedAt = Value(updatedAt);
+  static Insertable<VoiceReadingData> custom({
+    Expression<int>? id,
+    Expression<String>? voice,
+    Expression<int>? projectId,
+    Expression<bool>? everywhere,
+    Expression<String>? word,
+    Expression<String>? respelling,
+    Expression<DateTime>? updatedAt,
+    Expression<String>? uid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (voice != null) 'voice': voice,
+      if (projectId != null) 'project_id': projectId,
+      if (everywhere != null) 'everywhere': everywhere,
+      if (word != null) 'word': word,
+      if (respelling != null) 'respelling': respelling,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (uid != null) 'uid': uid,
+    });
+  }
+
+  VoiceReadingsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? voice,
+    Value<int?>? projectId,
+    Value<bool>? everywhere,
+    Value<String>? word,
+    Value<String>? respelling,
+    Value<DateTime>? updatedAt,
+    Value<String?>? uid,
+  }) {
+    return VoiceReadingsCompanion(
+      id: id ?? this.id,
+      voice: voice ?? this.voice,
+      projectId: projectId ?? this.projectId,
+      everywhere: everywhere ?? this.everywhere,
+      word: word ?? this.word,
+      respelling: respelling ?? this.respelling,
+      updatedAt: updatedAt ?? this.updatedAt,
+      uid: uid ?? this.uid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (voice.present) {
+      map['voice'] = Variable<String>(voice.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<int>(projectId.value);
+    }
+    if (everywhere.present) {
+      map['everywhere'] = Variable<bool>(everywhere.value);
+    }
+    if (word.present) {
+      map['word'] = Variable<String>(word.value);
+    }
+    if (respelling.present) {
+      map['respelling'] = Variable<String>(respelling.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VoiceReadingsCompanion(')
+          ..write('id: $id, ')
+          ..write('voice: $voice, ')
+          ..write('projectId: $projectId, ')
+          ..write('everywhere: $everywhere, ')
+          ..write('word: $word, ')
+          ..write('respelling: $respelling, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   _$AppDatabase.connect(DatabaseConnection c) : super.connect(c);
@@ -8793,6 +9306,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $WordReadingEntriesTable(this);
   late final $CommonReadingsTable commonReadings = $CommonReadingsTable(this);
   late final $FavoriteVoicesTable favoriteVoices = $FavoriteVoicesTable(this);
+  late final $VoiceReadingsTable voiceReadings = $VoiceReadingsTable(this);
   late final Index paragraphsUntranslated = Index(
     'paragraphs_untranslated',
     'CREATE INDEX paragraphs_untranslated ON paragraphs (chapter_id, position)',
@@ -8824,6 +9338,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final FavoriteVoicesDao favoriteVoicesDao = FavoriteVoicesDao(
     this as AppDatabase,
   );
+  late final VoiceReadingsDao voiceReadingsDao = VoiceReadingsDao(
+    this as AppDatabase,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -8845,6 +9362,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     wordReadingEntries,
     commonReadings,
     favoriteVoices,
+    voiceReadings,
     paragraphsUntranslated,
     paragraphNotesParagraph,
     bookmarksParagraph,
@@ -14984,6 +15502,274 @@ typedef $$FavoriteVoicesTableProcessedTableManager =
       FavoriteVoiceData,
       PrefetchHooks Function()
     >;
+typedef $$VoiceReadingsTableCreateCompanionBuilder =
+    VoiceReadingsCompanion Function({
+      Value<int> id,
+      required String voice,
+      Value<int?> projectId,
+      required bool everywhere,
+      required String word,
+      required String respelling,
+      required DateTime updatedAt,
+      Value<String?> uid,
+    });
+typedef $$VoiceReadingsTableUpdateCompanionBuilder =
+    VoiceReadingsCompanion Function({
+      Value<int> id,
+      Value<String> voice,
+      Value<int?> projectId,
+      Value<bool> everywhere,
+      Value<String> word,
+      Value<String> respelling,
+      Value<DateTime> updatedAt,
+      Value<String?> uid,
+    });
+
+class $$VoiceReadingsTableFilterComposer
+    extends Composer<_$AppDatabase, $VoiceReadingsTable> {
+  $$VoiceReadingsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get voice => $composableBuilder(
+    column: $table.voice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get everywhere => $composableBuilder(
+    column: $table.everywhere,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get word => $composableBuilder(
+    column: $table.word,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get respelling => $composableBuilder(
+    column: $table.respelling,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$VoiceReadingsTableOrderingComposer
+    extends Composer<_$AppDatabase, $VoiceReadingsTable> {
+  $$VoiceReadingsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get voice => $composableBuilder(
+    column: $table.voice,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get everywhere => $composableBuilder(
+    column: $table.everywhere,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get word => $composableBuilder(
+    column: $table.word,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get respelling => $composableBuilder(
+    column: $table.respelling,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$VoiceReadingsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $VoiceReadingsTable> {
+  $$VoiceReadingsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get voice =>
+      $composableBuilder(column: $table.voice, builder: (column) => column);
+
+  GeneratedColumn<int> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<bool> get everywhere => $composableBuilder(
+    column: $table.everywhere,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get word =>
+      $composableBuilder(column: $table.word, builder: (column) => column);
+
+  GeneratedColumn<String> get respelling => $composableBuilder(
+    column: $table.respelling,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+}
+
+class $$VoiceReadingsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $VoiceReadingsTable,
+          VoiceReadingData,
+          $$VoiceReadingsTableFilterComposer,
+          $$VoiceReadingsTableOrderingComposer,
+          $$VoiceReadingsTableAnnotationComposer,
+          $$VoiceReadingsTableCreateCompanionBuilder,
+          $$VoiceReadingsTableUpdateCompanionBuilder,
+          (
+            VoiceReadingData,
+            BaseReferences<
+              _$AppDatabase,
+              $VoiceReadingsTable,
+              VoiceReadingData
+            >,
+          ),
+          VoiceReadingData,
+          PrefetchHooks Function()
+        > {
+  $$VoiceReadingsTableTableManager(_$AppDatabase db, $VoiceReadingsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$VoiceReadingsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$VoiceReadingsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$VoiceReadingsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> voice = const Value.absent(),
+                Value<int?> projectId = const Value.absent(),
+                Value<bool> everywhere = const Value.absent(),
+                Value<String> word = const Value.absent(),
+                Value<String> respelling = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => VoiceReadingsCompanion(
+                id: id,
+                voice: voice,
+                projectId: projectId,
+                everywhere: everywhere,
+                word: word,
+                respelling: respelling,
+                updatedAt: updatedAt,
+                uid: uid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String voice,
+                Value<int?> projectId = const Value.absent(),
+                required bool everywhere,
+                required String word,
+                required String respelling,
+                required DateTime updatedAt,
+                Value<String?> uid = const Value.absent(),
+              }) => VoiceReadingsCompanion.insert(
+                id: id,
+                voice: voice,
+                projectId: projectId,
+                everywhere: everywhere,
+                word: word,
+                respelling: respelling,
+                updatedAt: updatedAt,
+                uid: uid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$VoiceReadingsTable, VoiceReadingData>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $VoiceReadingsTable,
+                    VoiceReadingData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$VoiceReadingsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $VoiceReadingsTable,
+      VoiceReadingData,
+      $$VoiceReadingsTableFilterComposer,
+      $$VoiceReadingsTableOrderingComposer,
+      $$VoiceReadingsTableAnnotationComposer,
+      $$VoiceReadingsTableCreateCompanionBuilder,
+      $$VoiceReadingsTableUpdateCompanionBuilder,
+      (
+        VoiceReadingData,
+        BaseReferences<_$AppDatabase, $VoiceReadingsTable, VoiceReadingData>,
+      ),
+      VoiceReadingData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -15020,4 +15806,6 @@ class $AppDatabaseManager {
       $$CommonReadingsTableTableManager(_db, _db.commonReadings);
   $$FavoriteVoicesTableTableManager get favoriteVoices =>
       $$FavoriteVoicesTableTableManager(_db, _db.favoriteVoices);
+  $$VoiceReadingsTableTableManager get voiceReadings =>
+      $$VoiceReadingsTableTableManager(_db, _db.voiceReadings);
 }

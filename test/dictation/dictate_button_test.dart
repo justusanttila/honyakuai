@@ -8,6 +8,7 @@ import 'package:honyakuai/features/ai/presentation/chat_composer_style.dart';
 import 'package:honyakuai/features/dictation/dictation_providers.dart';
 import 'package:honyakuai/features/dictation/domain/dictation_settings.dart';
 import 'package:honyakuai/features/dictation/presentation/dictate_button.dart';
+import 'package:honyakuai/features/dictation/presentation/voice_waveform.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_dictation.dart';
@@ -112,6 +113,53 @@ void main() {
     expect(controller.text, 'Hm. Who is that?');
     expect(find.byTooltip('Speak'), findsOneWidget);
     // The model leaves the memory after a minute.
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('the words come into the field while they are spoken', (
+    tester,
+  ) async {
+    speech.writesAlong = true;
+    final controller = SpokenTextController()
+      ..text = 'Hm. Why?'
+      ..selection = const TextSelection.collapsed(offset: 3);
+    addTearDown(controller.dispose);
+    await pump(tester, field(controller));
+    expect(find.byType(VoiceWaveform), findsNothing);
+    await tester.tap(microphone);
+    await settle(tester);
+    expect(find.byType(VoiceWaveform), findsOneWidget);
+    speech.sayAlong('Who is');
+    await settle(tester);
+    expect(controller.text, 'Hm. Who is Why?');
+    expect(controller.hasSpoken, isTrue);
+    speech.sayAlong('Who was that?');
+    await settle(tester);
+    expect(controller.text, 'Hm. Who was that? Why?');
+    speech.says = 'Who was that man?';
+    await tester.tap(find.byTooltip('Done speaking'));
+    await settle(tester);
+    expect(controller.text, 'Hm. Who was that man? Why?');
+    expect(controller.selection.extentOffset, 21);
+    expect(find.byType(VoiceWaveform), findsNothing);
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('typing in the words ends the speaking and stays', (
+    tester,
+  ) async {
+    speech.writesAlong = true;
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await pump(tester, field(controller));
+    await tester.tap(microphone);
+    await settle(tester);
+    speech.sayAlong('Who is Omoi?');
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'Who is Omui?');
+    await settle(tester);
+    expect(speech.isOn, isFalse);
+    expect(controller.text, 'Who is Omui?');
     await tester.pump(const Duration(minutes: 1));
   });
 

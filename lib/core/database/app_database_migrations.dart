@@ -385,6 +385,14 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
             .get();
         if (favorites.isEmpty) await m.createTable(db.favoriteVoices);
       }
+
+      if (from < 37 && to >= 37) {
+        // How words are said by a voice that has words of its own.
+        final own = await db
+            .customSelect('PRAGMA table_info(voice_readings)')
+            .get();
+        if (own.isEmpty) await m.createTable(db.voiceReadings);
+      }
     },
   );
 }

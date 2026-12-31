@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'listening_bar.dart';
@@ -61,9 +62,16 @@ class _MovableBarState extends State<MovableBar> {
   /// The highest and the lowest the top of the voice's bar goes. The phone's
   /// own bars come and go with the reader's, so they don't count here: the
   /// voice's would move with them wherever it is.
-  static ({double highest, double lowest}) _range(Size size) {
+  ///
+  /// At its lowest it lies above [systemBottom], but for the curve under the
+  /// play button, so that it can be taken hold of all over.
+  static ({double highest, double lowest}) _range(
+    Size size,
+    double systemBottom,
+  ) {
     const highest = _edge;
-    final lowest = size.height - _edge - ListeningBar.height;
+    final under = math.max(_edge, systemBottom - ListeningBar.curveUnder);
+    final lowest = size.height - under - ListeningBar.height;
     return (highest: highest, lowest: lowest < highest ? highest : lowest);
   }
 
@@ -73,7 +81,7 @@ class _MovableBarState extends State<MovableBar> {
   void _drag(double delta) {
     _wanted += delta;
     final box = context.findRenderObject()! as RenderBox;
-    final (:highest, :lowest) = _range(box.size);
+    final (:highest, :lowest) = _range(box.size, widget.systemBottom);
     if (lowest == highest) return;
     setState(
       () => _place = ((lowest - _wanted) / (lowest - highest)).clamp(0, 1),
@@ -82,7 +90,11 @@ class _MovableBarState extends State<MovableBar> {
 
   @override
   Widget build(BuildContext context) => CustomMultiChildLayout(
-    delegate: _BarsLayout(_place, MediaQuery.paddingOf(context)),
+    delegate: _BarsLayout(
+      _place,
+      MediaQuery.paddingOf(context),
+      widget.systemBottom,
+    ),
     children: [
       if (widget.top case final top?) LayoutId(id: _Bar.top, child: top),
       if (widget.bottom case final bottom?)
@@ -93,6 +105,8 @@ class _MovableBarState extends State<MovableBar> {
           id: _Bar.voice,
           child: GestureDetector(
             key: _barKey,
+            // The bar stays under the finger from where it came down.
+            dragStartBehavior: DragStartBehavior.down,
             onVerticalDragDown: (details) {
               final box = context.findRenderObject()! as RenderBox;
               final at = box.globalToLocal(details.globalPosition).dy;
@@ -115,7 +129,15 @@ class _MovableBarState extends State<MovableBar> {
             onVerticalDragEnd: (_) {
               if (!_isSystems) widget.onMoved(_place);
             },
-            child: voiceBar,
+            // A button held down would show its name and keep the finger, and
+            // the bar couldn't be dragged by it. A mouse over it still
+            // shows the name.
+            child: TooltipTheme(
+              data: TooltipTheme.of(
+                context,
+              ).copyWith(triggerMode: TooltipTriggerMode.manual),
+              child: voiceBar,
+            ),
           ),
         ),
     ],
@@ -125,10 +147,11 @@ class _MovableBarState extends State<MovableBar> {
 enum _Bar { top, bottom, voice, chip }
 
 class _BarsLayout extends MultiChildLayoutDelegate {
-  _BarsLayout(this.place, this.padding);
+  _BarsLayout(this.place, this.padding, this.systemBottom);
 
   final double place;
   final EdgeInsets padding;
+  final double systemBottom;
 
   static const _gap = 4.0;
 
@@ -152,7 +175,7 @@ class _BarsLayout extends MultiChildLayoutDelegate {
     final loose = BoxConstraints(maxWidth: size.width - 24);
     double left(Size child) => (size.width - child.width) / 2;
     final bar = layoutChild(_Bar.voice, loose);
-    final (:highest, :lowest) = _MovableBarState._range(size);
+    final (:highest, :lowest) = _MovableBarState._range(size, systemBottom);
     var top = lowest - place * (lowest - highest);
     final under = math.max(free + _gap, padding.top + _MovableBarState._edge);
     final over = math.min(
@@ -174,5 +197,7 @@ class _BarsLayout extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_BarsLayout old) =>
-      place != old.place || padding != old.padding;
+      place != old.place ||
+      padding != old.padding ||
+      systemBottom != old.systemBottom;
 }

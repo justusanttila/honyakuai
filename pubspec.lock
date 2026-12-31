@@ -1183,8 +1183,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "5a3d182bf782ea82926e540569fd284ea9816821"
-      resolved-ref: "5a3d182bf782ea82926e540569fd284ea9816821"
+      ref: "9a319962eefbdd9863d412cd918d7e3892b3a622"
+      resolved-ref: "9a319962eefbdd9863d412cd918d7e3892b3a622"
       url: "https://github.com/justusanttila/read_aloud.git"
     source: git
     version: "0.1.0"
@@ -1397,8 +1397,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "3347130f46bc303e5886ff3efce7ccff7674d33c"
-      resolved-ref: "3347130f46bc303e5886ff3efce7ccff7674d33c"
+      ref: "055e162c056b17c5ee564800d24fe7f24473018b"
+      resolved-ref: "055e162c056b17c5ee564800d24fe7f24473018b"
       url: "https://github.com/justusanttila/speech_input.git"
     source: git
     version: "0.1.0"
@@ -1515,7 +1515,7 @@ packages:
     source: hosted
     version: "0.7.14"
   tiktoken:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: tiktoken
       sha256: a100ca6e387e18be7b711478c8d18627e0753536846600a5961a83631ce5c586
