@@ -878,7 +878,12 @@ told the language: left to find out, Whisper takes an accent for another
 language and writes down a translation. Only once the model or the key is there
 (`canDictateProvider`) do the microphones show: `WithDictation` gives one to the text fields that take
 sentences, and `ChatComposerStyle.actionFor` to the chats' fields. The text
-comes in at the cursor and is never sent by itself. The app has one
+comes in at the cursor and is never sent by itself. With the model on the
+device it is there while the user speaks: at each pause the whole recording is
+written down again (`Dictation.draft`), and the field's words are replaced
+until the end; typing in them ends the speaking. A service hears the recording
+once, at the end. `VoiceWaveform` shows that the voice is heard, in the field
+and over the voice's bar (`DictationChip`). The app has one
 `Dictation` (`dictationProvider`), so a second field takes over from the
 first, and it lets go of the model after a minute.
 It listens with the headset's microphone when one is on, also over Bluetooth,
@@ -896,7 +901,10 @@ the book drops the question.
 On Android a question can also be asked with headphones alone, while the voice
 is paused: three presses, or the skip back that headphones make of them
 (`ListeningService.headphones`, `_askByButton`). A chime says that the
-microphone is on, one press ends it, two forget it. A Bluetooth headset may
+microphone is on, one press ends it, two forget it. The voice then says "Just
+a moment." (`_sayMoment`), which gives way to the answer (`givesWay`). One press
+also ends what is spoken into a field, and sends it from the panel's
+(`_endField`). A Bluetooth headset may
 take the recording for a call and hang up when pressed, which counts as that
 one press (`asked`). Until the book is read on or moved, the next question goes
 on in the same conversation. This works with the screen off too. Android allows
@@ -955,6 +963,16 @@ The answer to a question asked aloud is read by itself once it is all there
 (`AskPanelState._readAnswer`), also when the question was dictated into the
 panel's field (`SpokenTextController.hasSpoken`), unless the reader is speaking
 or listening again by then. The book still waits for play.
+Changes the AI proposes in that answer are decided on by ear when they are
+small (`AskPanelState._readChanges`). `SpokenChange` works that out from what
+differs, as the model often sends whole paragraphs: at most three sentences in
+all, on or near the page. Only those sentences are read. `EditsAloud` then
+chimes and listens for "approve it" or "reject it" (`EditAnswer`); one press of
+the headphones approves and two reject. What is said after "reject" goes to the
+AI as the reason. Anything else changes nothing: it asks once more, and then the
+card waits. For bigger changes the voice only says that they are on the screen.
+A headset that hangs up instead of sending its press never approves, as a
+phone call looks the same.
 
 The device's voices take some hundred megabytes, so `BookListening` lets go of
 them when the voice is turned off, and once nothing was read for a minute, also

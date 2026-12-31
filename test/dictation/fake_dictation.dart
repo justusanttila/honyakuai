@@ -53,6 +53,18 @@ class FakeDictation implements Microphone, SpeechRecognizer {
     _sound = null;
   }
 
+  /// Whether it writes down what was said so far at each pause.
+  @override
+  bool writesAlong = false;
+
+  /// Says [text] so far, and rests.
+  void sayAlong(String text) {
+    says = text;
+    _sound!.add(
+      Uint8List.sublistView(Int16List(24000)..fillRange(0, 16000, 9000)),
+    );
+  }
+
   @override
   Future<String> write(Float32List samples) async {
     await writing?.future;

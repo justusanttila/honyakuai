@@ -21,7 +21,10 @@ import '../../../ai/presentation/keep_end_scroll_controller.dart';
 import '../../../dictation/dictation_beta.dart';
 import '../../../dictation/dictation_providers.dart';
 import '../../../dictation/presentation/dictate_button.dart';
+import '../../../dictation/presentation/voice_waveform.dart';
+import '../../../listening/domain/book_listening.dart';
 import '../../../listening/domain/spoken_answer.dart';
+import '../../../listening/presentation/edits_aloud.dart';
 import '../../../listening/presentation/read_answer_button.dart';
 import '../../../paragraphs/domain/chapter_text.dart';
 import '../../../reader/domain/original_text.dart';
@@ -30,6 +33,7 @@ import '../../domain/editor_chat.dart';
 import '../../domain/passage_explainer.dart';
 import '../../domain/review_repository.dart';
 import '../../domain/selected_place.dart';
+import '../../domain/spoken_change.dart';
 import '../review_providers.dart';
 import '../../../../core/presentation/app_snack_bar.dart';
 import 'editor_entry_view.dart';
@@ -354,6 +358,9 @@ class AskPanelState extends State<AskPanel> {
 
   @override
   void dispose() {
+    if (_applying case final applying? when !applying.isCompleted) {
+      applying.complete();
+    }
     _cancel?.cancel();
     _subscription?.cancel();
     _chat
@@ -369,6 +376,11 @@ class AskPanelState extends State<AskPanel> {
   void _chatChanged() {
     if (!mounted) return;
     setState(() {});
+    // Decided on the screen, or passed over with a message.
+    if (_askedAbout case final asked?
+        when asked.approved != null || _chat!.busy) {
+      _edits?.giveUp();
+    }
     _readAnswer();
   }
 
@@ -376,15 +388,133 @@ class AskPanelState extends State<AskPanel> {
   /// is done with it. Not when the reader has gone on meanwhile: to speaking
   /// again, or to listening to something else.
   void _readAnswer() {
-    if (!_readsAnswer || _busy) return;
+    if (!_readsAnswer || _busy || _decides) return;
     final answer = _answerThere;
-    if (answer == null) return _tellFailure();
+    final changes = _chat?.pendingProposals ?? const <EditProposal>[];
+    if (answer == null && changes.isEmpty) return _tellFailure();
     _readsAnswer = false;
+    // After an approved change only another one is worth hearing of.
+    final onlyChanges = _onlyChanges;
+    _onlyChanges = false;
+    if (onlyChanges && changes.isEmpty) return;
     final voice = AnswerVoice.find(context);
-    if (voice == null || !voice.isOn || voice.isGoing || _speaks) return;
-    final text = _spoken(answer.text);
-    if (text.isNotEmpty) unawaited(voice.readAside(answer.id, text));
+    if (voice == null || !_canRead(voice)) return;
+    final text = answer == null || answer.id == _readLast
+        ? ''
+        : _spoken(answer.text);
+    _readLast = answer?.id;
+    if (changes.isNotEmpty) {
+      unawaited(_readChanges(voice, text, changes));
+    } else if (text.isNotEmpty) {
+      unawaited(voice.readAside(answer!.id, text));
+    }
   }
+
+  /// The answer the voice read last by itself.
+  Object? _readLast;
+  bool _onlyChanges = false;
+
+  /// Whether the voice is asking about changes, and about which one.
+  bool _decides = false;
+  EditProposal? _askedAbout;
+
+  EditsAloud? get _edits => AnswerVoice.editsOf(context);
+
+  /// Has the voice read [text] and then the [changes] that came with it, one
+  /// after the other, each to be approved or rejected by ear. When they are
+  /// too much for that it only says that they are there.
+  Future<void> _readChanges(
+    BookListening voice,
+    String text,
+    List<EditProposal> changes,
+  ) async {
+    final chat = _chat!;
+    final edits = _edits;
+    final passage = widget.passage;
+    final read = edits == null
+        ? null
+        : SpokenChange.read(
+            [for (final change in changes) change.preview],
+            near: {
+              for (final paragraph in [
+                ...passage.before,
+                ...passage.target,
+                ...passage.after,
+              ])
+                paragraph.alias,
+            },
+          );
+    if (edits == null || read == null) {
+      final waiting = changes.length == 1
+          ? 'There is a change to look at on the screen.'
+          : 'There are ${changes.length} changes to look at on the screen.';
+      await voice.readAside(changes.first, _lines([text, waiting]));
+      return;
+    }
+    _decides = true;
+    var said = text;
+    var rejected = false;
+    try {
+      for (final (i, change) in changes.indexed) {
+        _askedAbout = change;
+        final answer = await edits.ask(
+          _lines([said, read[i], 'Approve it, or reject it?']),
+        );
+        _askedAbout = null;
+        if (!mounted || answer == null || change.approved != null) return;
+        if (answer.approves) {
+          unawaited(chat.approve(change.call.id));
+          await _applied(chat, change);
+          if (!mounted) return;
+          said = change.result?.isError ?? true
+              ? 'The change could not be made.'
+              : 'Changed.';
+        } else {
+          rejected = true;
+          unawaited(chat.reject(change.call.id, reason: answer.reason));
+          said = answer.reason == null
+              ? 'It stays as it was.'
+              : 'Just a moment.';
+        }
+      }
+      // The AI goes on once all are decided.
+      _readsAnswer = true;
+      _onlyChanges = !rejected;
+      if (rejected) edits.onAwaitsAnswer();
+      edits.tell(said);
+    } finally {
+      _askedAbout = null;
+      _decides = false;
+      if (mounted) _readAnswer();
+    }
+  }
+
+  static String _lines(List<String> lines) =>
+      lines.where((line) => line.isNotEmpty).join('\n');
+
+  /// Done once the approved [change] is in the text, or failed to be.
+  Future<void> _applied(EditorChat chat, EditProposal change) async {
+    bool isOver() => change.result != null || (!chat.busy && _isIdle(chat));
+    if (isOver()) return;
+    final done = Completer<void>();
+    void look() {
+      if (!done.isCompleted && isOver()) done.complete();
+    }
+
+    chat.addListener(look);
+    _applying = done;
+    try {
+      await done.future;
+    } finally {
+      _applying = null;
+      if (mounted) chat.removeListener(look);
+    }
+  }
+
+  static bool _isIdle(EditorChat chat) => !chat.awaitingApproval;
+
+  /// Waited for until the panel goes.
+  Completer<void>? _applying;
 
   /// The last answer that is all there, for the button that has it read:
   /// while the next one is being written, the one before it.
@@ -412,6 +542,9 @@ class AskPanelState extends State<AskPanel> {
     return null;
   }
 
+  bool _canRead(BookListening voice) =>
+      voice.isOn && (!voice.isGoing || voice.givesWay) && !_speaks;
+
   /// With the app out of view nobody sees that something went wrong, so the
   /// voice says it. Trying again still has the answer read.
   void _tellFailure() {
@@ -423,7 +556,7 @@ class AskPanelState extends State<AskPanel> {
     if (!failed || !unseen || _toldFailure) return;
     _toldFailure = true;
     final voice = AnswerVoice.find(context);
-    if (voice == null || !voice.isOn || voice.isGoing || _speaks) return;
+    if (voice == null || !_canRead(voice)) return;
     unawaited(voice.readAside(this, 'Your question could not be answered.'));
   }
 
@@ -523,6 +656,18 @@ class AskPanelState extends State<AskPanel> {
       ..addListener(_chatChanged);
   }
 
+  /// What is written in the field.
+  String get question => _question.text;
+
+  /// Sends what is written in the field, as its button does. False when there
+  /// is nothing to send, or the model is still at work.
+  bool sendQuestion() {
+    final text = question.trim();
+    if (_busy || _editing || text.isEmpty) return false;
+    _send(text);
+    return true;
+  }
+
   void _send(String text) {
     if (_busy) return;
     final spoken = _question.hasSpoken;
@@ -539,6 +684,7 @@ class AskPanelState extends State<AskPanel> {
   }
 
   void _say(String text, {bool spoken = false}) {
+    _onlyChanges = false;
     _readsAnswer = spoken;
     _toldFailure = false;
     final chat = _conversation();
@@ -697,6 +843,7 @@ class AskPanelState extends State<AskPanel> {
           if ((_chat?.pendingProposals.length ?? 0) > 1)
             ApproveAllRow(chat: _chat!),
           _suggestions(),
+          if (_edits case final edits?) _AnswerHeard(edits: edits),
           _composer(),
         ],
       ],
@@ -987,5 +1134,41 @@ class AskPanelState extends State<AskPanel> {
       onSubmit: _send,
       onCancel: _stop,
     ),
+  );
+}
+
+/// Over the field while the voice waits to hear what to do with a change.
+class _AnswerHeard extends StatelessWidget {
+  const _AnswerHeard({required this.edits});
+
+  final EditsAloud edits;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: edits,
+    builder: (context, _) {
+      if (!edits.isListening) return const SizedBox.shrink();
+      final theme = Theme.of(context);
+      final color = theme.colorScheme.onSurfaceVariant;
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+        child: Row(
+          children: [
+            VoiceWaveform(
+              level: edits.dictation.level,
+              color: color,
+              width: 45,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Say “approve it” or “reject it”',
+                style: theme.textTheme.bodyMedium?.copyWith(color: color),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }

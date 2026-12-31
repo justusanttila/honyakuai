@@ -10,6 +10,7 @@ import '../../../core/presentation/app_snack_bar.dart';
 import '../../../services/app_logger.dart';
 import '../dictation_beta.dart';
 import '../dictation_providers.dart';
+import 'voice_waveform.dart';
 
 /// Records for [owner] and gives back what was said. Null when there is
 /// nothing to go on with, which the user is told unless they cancelled it.
@@ -78,8 +79,15 @@ class SpokenTextController extends TextEditingController {
 
 /// Puts [text] where the cursor is in [controller], or in place of the
 /// selected words, with a space to the words around it.
-void insertSpoken(TextEditingController controller, String text) {
-  final value = controller.value;
+void insertSpoken(TextEditingController controller, String text) =>
+    _putSpoken(controller, controller.value, text);
+
+/// Makes the field what it was at [value] with [text] put in there.
+void _putSpoken(
+  TextEditingController controller,
+  TextEditingValue value,
+  String text,
+) {
   final at = value.selection.isValid
       ? value.selection
       : TextSelection.collapsed(offset: value.text.length);
@@ -122,8 +130,9 @@ class WithDictation extends StatelessWidget {
         );
 }
 
-/// Records on the first tap. On the second the text comes into the field,
-/// to be looked over before it is sent or saved.
+/// Records on the first tap. What is said comes into the field at each pause,
+/// where the device writes it down, and the whole on the second tap, to be
+/// looked over before it is sent or saved.
 class DictateButton extends ConsumerStatefulWidget {
   const DictateButton({super.key, required this.controller});
 
@@ -148,8 +157,39 @@ class _DictateButtonState extends ConsumerState<DictateButton> {
   Future<void> _press() async {
     if (identical(_dictation.owner, this)) return _dictation.finish();
     final controller = widget.controller;
-    final text = await dictate(_dictation, this, Snacks.of(context));
-    if (text != null && mounted) insertSpoken(controller, text);
+    // The field before the first words came, and with the latest of them.
+    TextEditingValue? before;
+    String? shown;
+    var puts = false;
+    void put(String text) {
+      puts = true;
+      _putSpoken(controller, before ??= controller.value, text);
+      shown = controller.text;
+      puts = false;
+    }
+
+    void draft() {
+      final text = _dictation.draft.value;
+      if (!mounted || text.isEmpty) return;
+      if (identical(_dictation.owner, this)) put(text);
+    }
+
+    // Whoever types in the words, or sends them, is done speaking: the next
+    // ones would undo that.
+    void edited() {
+      if (puts || shown == null || controller.text == shown) return;
+      _dictation.cancelFor(this);
+    }
+
+    _dictation.draft.addListener(draft);
+    controller.addListener(edited);
+    try {
+      final text = await dictate(_dictation, this, Snacks.of(context));
+      if (text != null && mounted) put(text);
+    } finally {
+      _dictation.draft.removeListener(draft);
+      controller.removeListener(edited);
+    }
   }
 
   @override
@@ -159,7 +199,10 @@ class _DictateButtonState extends ConsumerState<DictateButton> {
       final status = identical(_dictation.owner, this)
           ? _dictation.status
           : DictationStatus.idle;
-      return IconButton(
+      final color = Theme.of(
+        context,
+      ).colorScheme.onSurface.withValues(alpha: 0.7);
+      final button = IconButton(
         key: const Key('dictate'),
         tooltip: dictationTooltip(status),
         constraints: const BoxConstraints.tightFor(width: 44, height: 48),
@@ -168,8 +211,17 @@ class _DictateButtonState extends ConsumerState<DictateButton> {
         icon: DictationIcon(
           status: status,
           level: _dictation.level,
-          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
+          color: color,
         ),
+      );
+      if (status != DictationStatus.recording) return button;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(width: 6),
+          VoiceWaveform(level: _dictation.level, color: color, width: 45),
+          button,
+        ],
       );
     },
   );
