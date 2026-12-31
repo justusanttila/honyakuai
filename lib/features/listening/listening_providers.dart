@@ -14,6 +14,7 @@ import '../../core/providers/settings_provider.dart';
 import '../../services/app_logger.dart';
 import '../../services/background_work.dart';
 import 'data/speech_output.dart';
+import 'data/voice_recorder.dart';
 import 'domain/listening_settings.dart';
 import 'presentation/voice_menu.dart' show VoiceFilter;
 
@@ -43,7 +44,7 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
 
   /// Puts the voice [id] first in the lists, or back in its place.
   Future<void> favor(String id, {required bool favorite}) async {
-    if (!_isOwn(id)) {
+    if (!state.isAdded(id)) {
       final dao = ref.read(databaseProvider).favoriteVoicesDao;
       return favorite ? dao.add(id) : dao.remove(id);
     }
@@ -56,13 +57,11 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
     );
   }
 
-  bool _isOwn(String id) => state.ownVoices.any((voice) => voice.id == id);
-
   /// Gives the library the favorites that an earlier build kept here.
   Future<void> _handOver(FavoriteVoicesDao dao) async {
     final others = {
       for (final id in state.favorites)
-        if (!_isOwn(id)) id,
+        if (!state.isAdded(id)) id,
     };
     if (others.isEmpty) return;
     for (final id in others) {
@@ -76,6 +75,7 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
   void useOnDevice(SpeechModel model) => _set(state.onDevice(model));
 
   void addOwn(String id, String name) => _set(state.withOwn(id, name));
+  void addCopied(String id, String name) => _set(state.withCopied(id, name));
   void removeOwn(String id) => _set(state.withoutOwn(id));
 
   /// Has [service] make the voice, or the device when it is null. The first
@@ -159,6 +159,11 @@ final speechOutputProvider = Provider<SpeechOutput Function()>(
       ),
 );
 
+/// Records whoever's voice is copied.
+final voiceRecorderProvider = Provider<VoiceRecorder>(
+  (ref) => DeviceVoiceRecorder(),
+);
+
 /// The voices a service has, with their prices.
 final onlineModelsProvider =
     FutureProvider.family<List<OnlineSpeechModel>, OnlineSpeechService>(
@@ -194,8 +199,8 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     unawaited(look());
     if (model.id == deviceSpeechModel.id) {
       unawaited(_deleteOld());
-      unawaited(_forgetLost());
     }
+    unawaited(_forgetLost());
     return const VoiceFiles();
   }
 
@@ -221,10 +226,37 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     return id;
   }
 
+  /// Adds a voice that the device copies from a [recording], and gives back its
+  /// id. What it copies with is downloaded the first time, and [onDownload]
+  /// hears how much of that is done. Throws [RecordingTooShort] when there is
+  /// too little speech, and [DownloadCancelled] after [cancel].
+  Future<String> addCopy(
+    String name,
+    SpeechAudio recording, {
+    void Function(double? done)? onDownload,
+  }) async {
+    final store = await _store;
+    BackgroundWork.instance.hold(this, 'Copying a voice');
+    try {
+      if (!await store.hasCopier(model)) {
+        await for (final progress in store.downloadCopier(model)) {
+          onDownload?.call(progress.fraction);
+        }
+        onDownload?.call(null);
+      }
+      final id = 'copied-${DateTime.now().microsecondsSinceEpoch}';
+      await copyVoice(model, store, id, recording);
+      ref.read(listeningSettingsProvider.notifier).addCopied(id, name);
+      return id;
+    } finally {
+      BackgroundWork.instance.release(this);
+    }
+  }
+
   Future<void> removeVoice(String id) async {
     ref.read(listeningSettingsProvider.notifier).removeOwn(id);
     try {
-      await (await _store).removeVoice(deviceSpeechModel, id);
+      await (await _store).removeVoice(model, id);
     } catch (e, st) {
       AppLogger().e('Deleting a voice failed', error: e, stackTrace: st);
     }
@@ -233,12 +265,15 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
   /// The settings may come from the backup of another device, which has no
   /// voices in it.
   Future<void> _forgetLost() async {
-    final own = ref.read(listeningSettingsProvider).ownVoices;
+    final settings = ref.read(listeningSettingsProvider);
+    final own = model.id == deviceSpeechModel.id
+        ? settings.ownVoices
+        : settings.copiedVoices;
     if (own.isEmpty) return;
     try {
       final store = await _store;
       for (final voice in own) {
-        if (await store.hasVoice(deviceSpeechModel, voice.id)) continue;
+        if (await store.hasVoice(model, voice.id)) continue;
         if (!ref.mounted) return;
         ref.read(listeningSettingsProvider.notifier).removeOwn(voice.id);
       }

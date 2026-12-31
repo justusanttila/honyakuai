@@ -13,6 +13,7 @@ import '../../settings/presentation/widgets/service_key_field.dart';
 import '../domain/listening_settings.dart';
 import '../domain/pronunciations.dart';
 import '../listening_providers.dart';
+import 'copy_voice_dialog.dart';
 import 'listening_bar.dart';
 import 'own_voice_dialog.dart';
 import 'pronunciations_screen.dart';
@@ -154,18 +155,31 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
   }
 
   Future<void> _addVoice() async {
-    final id = await OwnVoiceDialog.show(context);
+    final copies = _shown.copiesVoices;
+    if (copies) {
+      // The microphone would hear it.
+      await _listening.endSample();
+      _listening.pause();
+      if (!mounted) return;
+    }
+    final id = copies
+        ? await CopyVoiceDialog.show(context, _shown)
+        : await OwnVoiceDialog.show(context);
     if (id != null && mounted) _change(voice: id);
   }
 
   Future<void> _removeVoice(SpeechVoice voice) async {
+    final model = _shown;
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Remove ${voice.name}?'),
-        content: const Text(
-          'Its file is deleted from this device. You can add it again from '
-          'Gradium Studio.',
+        content: Text(
+          model.copiesVoices
+              ? 'It is deleted from this device. To have it again, you need a '
+                    'new recording.'
+              : 'Its file is deleted from this device. You can add it again '
+                    'from Gradium Studio.',
         ),
         actions: [
           TextButton(
@@ -180,9 +194,7 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
       ),
     );
     if (sure != true || !mounted) return;
-    await ref
-        .read(voiceFilesProvider(deviceSpeechModel).notifier)
-        .removeVoice(voice.id);
+    await ref.read(voiceFilesProvider(model).notifier).removeVoice(voice.id);
     if (mounted) _hearChange();
   }
 
@@ -652,15 +664,20 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
         voice,
         (voice) => _change(voice: voice.id),
       ),
-      if (settings.device.id == deviceSpeechModel.id)
+      if (settings.device.id == deviceSpeechModel.id ||
+          settings.device.copiesVoices)
         Wrap(
           children: [
             TextButton.icon(
               icon: const Icon(Icons.add),
-              label: const Text('Add your own voice'),
+              label: Text(
+                settings.device.copiesVoices
+                    ? 'Copy a voice'
+                    : 'Add your own voice',
+              ),
               onPressed: _addVoice,
             ),
-            if (settings.ownVoices.contains(voice))
+            if (settings.addedVoices.contains(voice))
               TextButton.icon(
                 icon: const Icon(Icons.delete_outline),
                 label: Text('Remove ${voice.name}'),

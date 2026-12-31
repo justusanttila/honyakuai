@@ -112,6 +112,29 @@ void main() {
       expect(without.favorites, {'hugh'});
     });
 
+    test('keep the voices copied for Pocket apart from Phonon’s', () {
+      betaForTesting = {'pocket'};
+      addTearDown(() => betaForTesting = null);
+      final copied = const ListeningSettings()
+          .withOwn('own-1', 'Grandpa')
+          .withCopied('copied-1', 'Me')
+          .onDevice(SpeechModel.pocket)
+          .copyWith(voice: 'copied-1', favorites: {'copied-1'});
+      final back = stored(copied.toJson());
+      expect(back.voice, 'copied-1');
+      expect(back.addedVoices.map((v) => v.name), ['Me']);
+      expect(back.isAdded('copied-1'), isTrue);
+      expect(back.onDevice(deviceSpeechModel).addedVoices.map((v) => v.name), [
+        'Grandpa',
+      ]);
+
+      final without = stored(back.withoutOwn('copied-1').toJson());
+      expect(without.voice, 'anna');
+      expect(without.addedVoices, isEmpty);
+      expect(without.favorites, isEmpty);
+      expect(without.ownVoices, hasLength(1));
+    });
+
     test('know the voice of each model on the device', () {
       betaForTesting = {'pocket'};
       addTearDown(() => betaForTesting = null);

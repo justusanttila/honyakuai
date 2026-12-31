@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/dictation/dictation_providers.dart';
 import 'package:honyakuai/features/dictation/presentation/voice_waveform.dart';
 import 'package:honyakuai/features/listening/data/phone_player.dart';
+import 'package:honyakuai/features/listening/data/voice_recorder.dart';
 import 'package:honyakuai/features/listening/domain/device_models.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
 import 'package:honyakuai/features/listening/presentation/listening_bar.dart';
@@ -48,11 +50,43 @@ class _Files extends VoiceFilesNotifier {
   Future<void> download() async =>
       state = VoiceFiles(missing: missing, progress: 0.5);
 
+  @override
+  Future<String> addCopy(
+    String name,
+    SpeechAudio recording, {
+    void Function(double? done)? onDownload,
+  }) async {
+    if (recording.samples.length < 100) throw const RecordingTooShort();
+    ref.read(listeningSettingsProvider.notifier).addCopied('copied-1', name);
+    return 'copied-1';
+  }
+
+  @override
+  Future<void> removeVoice(String id) async =>
+      ref.read(listeningSettingsProvider.notifier).removeOwn(id);
+
   /// The download comes to its end.
   void arrive() {
     ref.read(listeningSettingsProvider.notifier).useOnDevice(model);
     state = VoiceFiles(missing: missing);
     state = const VoiceFiles(missing: 0);
+  }
+}
+
+class _Recorder implements VoiceRecorder {
+  final log = <String>[];
+  int samples = 10;
+
+  @override
+  Future<bool> isAllowed() async => true;
+
+  @override
+  Future<void> start() async => log.add('start');
+
+  @override
+  Future<SpeechAudio> stop() async {
+    log.add('stop');
+    return SpeechAudio(Float32List(samples), 44100);
   }
 }
 
@@ -214,6 +248,76 @@ void main() {
     await settle(tester);
     expect(speech.log.last, startsWith('read tilly'));
     expect(find.textContaining('Speed: '), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('Pocket reads in a voice copied from a recording', (
+    tester,
+  ) async {
+    betaForTesting = {'pocket'};
+    addTearDown(() => betaForTesting = null);
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    final recorder = _Recorder();
+    await pump(
+      tester,
+      db,
+      missingPocket: 0,
+      extra: [voiceRecorderProvider.overrideWithValue(recorder)],
+    );
+    await startReading(tester);
+    await settle(tester);
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+    await tester.tap(find.text('Pocket TTS'));
+    await settle(tester);
+    Future<void> press(String text) async {
+      final button = find.text(text).last;
+      await tester.ensureVisible(button);
+      await settle(tester);
+      await tester.tap(button);
+      await settle(tester);
+    }
+
+    bool canCopy() => tester
+        .widget<FilledButton>(find.widgetWithText(FilledButton, 'Copy'))
+        .enabled;
+
+    speech.log.clear();
+    await press('Copy a voice');
+    expect(speech.log, contains('pause'), reason: 'or it would be recorded');
+    await press('Record');
+    expect(recorder.log, ['start']);
+    await tester.tap(find.textContaining('Stop ('));
+    await settle(tester);
+    expect(find.textContaining('Recorded '), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'Grandpa');
+    await settle(tester);
+    expect(canCopy(), isFalse, reason: 'nobody said that they agreed');
+    await press('This is my voice, or its owner agreed to this.');
+    expect(canCopy(), isTrue);
+    await tester.tap(find.widgetWithText(FilledButton, 'Copy'));
+    await settle(tester);
+    expect(find.textContaining('too little speech'), findsOneWidget);
+
+    recorder.samples = 1000;
+    await press('Record again');
+    // It ends by itself.
+    await tester.pump(const Duration(seconds: 21));
+    await settle(tester);
+    expect(recorder.log, ['start', 'stop', 'start', 'stop']);
+    await tester.tap(find.widgetWithText(FilledButton, 'Copy'));
+    await settle(tester);
+    expect(find.text('Copy'), findsNothing);
+    expect(find.text('Grandpa'), findsOneWidget);
+    await press('Try the voice');
+    expect(speech.log, contains('read copied-1 1.0'));
+
+    await press('Remove Grandpa');
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await settle(tester);
+    expect(find.text('Grandpa'), findsNothing);
+    expect(find.text('Anna, UK female'), findsOneWidget);
     await unmount(tester);
   });
 
