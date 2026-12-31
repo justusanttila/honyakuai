@@ -31,12 +31,12 @@ class CopyVoiceDialog extends ConsumerStatefulWidget {
   ConsumerState<CopyVoiceDialog> createState() => _CopyVoiceDialogState();
 }
 
-/// Takes about twelve seconds to read, which is as much as is used. A story,
-/// as the voice takes on the manner too.
+/// Takes about twelve seconds to read, which is as much as is used. A story
+/// with a line of speech, as the voice takes on the manner too.
 const _lines =
     'The road was empty that evening, and the lamps were already lit. She '
-    'walked slowly, listening to the river below. Had someone called her '
-    'name? No, it was only the wind, moving through the tall grass.';
+    'walked slowly, listening to the river below. “Is someone there?” she '
+    'called. No, it was only the wind, moving through the tall grass.';
 
 class _CopyVoiceDialogState extends ConsumerState<CopyVoiceDialog> {
   /// It stops by itself then: more isn't used.
