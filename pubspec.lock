@@ -1183,8 +1183,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "9a319962eefbdd9863d412cd918d7e3892b3a622"
-      resolved-ref: "9a319962eefbdd9863d412cd918d7e3892b3a622"
+      ref: "3aca8c4db9e41d7c2715c3aedf0d0afff0dfb8f5"
+      resolved-ref: "3aca8c4db9e41d7c2715c3aedf0d0afff0dfb8f5"
       url: "https://github.com/justusanttila/read_aloud.git"
     source: git
     version: "0.1.0"
@@ -1205,7 +1205,7 @@ packages:
     source: hosted
     version: "4.1.0"
   record:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: record
       sha256: "3bbb68002de8bb2fc7178b6c955254fa882e2fe4c33fa98db4b98dd662d8a1d6"

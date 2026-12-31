@@ -18,6 +18,7 @@ class ListeningSettings {
     this.online = const {},
     this.goesBack = true,
     this.ownVoices = const [],
+    this.copiedVoices = const [],
     this.favorites = const {},
   });
 
@@ -28,12 +29,17 @@ class ListeningSettings {
     final speed = json['speed'];
     final saved = json['online'];
     final favorites = json['favorites'];
-    final own = [
-      if (json['ownVoices'] case final List voices)
+    List<SpeechVoice> added(
+      String key,
+      SpeechVoice Function(String id, String name) voiceOf,
+    ) => [
+      if (json[key] case final List voices)
         for (final voice in voices)
           if (voice case {'id': final String id, 'name': final String name})
-            _ownVoice(id, name),
+            voiceOf(id, name),
     ];
+    final own = added('ownVoices', _ownVoice);
+    final copied = added('copiedVoices', _copiedVoice);
     final device =
         deviceSpeechModels
             .where((model) => model.id == json['device'])
@@ -46,6 +52,7 @@ class ListeningSettings {
           _voicesOf(
             device,
             own,
+            copied,
           ).where((voice) => voice.id == json['voice']).firstOrNull?.id ??
           _usualVoice(device),
       otherVoices: {
@@ -62,6 +69,7 @@ class ListeningSettings {
           .firstOrNull,
       goesBack: json['goesBack'] != false,
       ownVoices: own,
+      copiedVoices: copied,
       favorites: {if (favorites is List) ...favorites.whereType<String>()},
       online: {
         if (saved is Map)
@@ -110,18 +118,42 @@ class ListeningSettings {
   /// are on this device only.
   final List<SpeechVoice> ownVoices;
 
-  /// The ids of those among [ownVoices] that come first in the lists. The
+  /// The voices the user had [SpeechModel.pocket] copy from a recording. They
+  /// are on this device only too.
+  final List<SpeechVoice> copiedVoices;
+
+  /// Those the user added to the voices of [device].
+  List<SpeechVoice> get addedVoices =>
+      _addedTo(device, ownVoices, copiedVoices);
+
+  /// Whether the user added the voice [id], to whichever model.
+  bool isAdded(String id) =>
+      [...ownVoices, ...copiedVoices].any((voice) => voice.id == id);
+
+  /// The ids of those among the added voices that come first in the lists. The
   /// others are in the library, which syncs them; earlier builds kept all of
   /// them here.
   final Set<String> favorites;
 
   /// All that [device] can read with.
-  List<SpeechVoice> get deviceVoices => _voicesOf(device, ownVoices);
+  List<SpeechVoice> get deviceVoices =>
+      _voicesOf(device, ownVoices, copiedVoices);
 
   static List<SpeechVoice> _voicesOf(
     SpeechModel model,
     List<SpeechVoice> own,
-  ) => [...model.voices, if (model.id == deviceSpeechModel.id) ...own];
+    List<SpeechVoice> copied,
+  ) => [...model.voices, ..._addedTo(model, own, copied)];
+
+  static List<SpeechVoice> _addedTo(
+    SpeechModel model,
+    List<SpeechVoice> own,
+    List<SpeechVoice> copied,
+  ) => model.id == deviceSpeechModel.id
+      ? own
+      : model.copiesVoices
+      ? copied
+      : const [];
 
   static String _usualVoice(SpeechModel model) =>
       model.id == deviceSpeechModel.id
@@ -138,7 +170,12 @@ class ListeningSettings {
     final last = otherVoices[model.id];
     return copyWith(
       device: model,
-      voice: _voicesOf(model, ownVoices).any((voice) => voice.id == last)
+      voice:
+          _voicesOf(
+            model,
+            ownVoices,
+            copiedVoices,
+          ).any((voice) => voice.id == last)
           ? last
           : _usualVoice(model),
       otherVoices: {...otherVoices, device.id: voice}..remove(model.id),
@@ -154,12 +191,20 @@ class ListeningSettings {
   ListeningSettings withOwn(String id, String name) =>
       copyWith(ownVoices: [...ownVoices, _ownVoice(id, name)]);
 
+  /// With the voice [name], copied from a recording, added as [id].
+  ListeningSettings withCopied(String id, String name) =>
+      copyWith(copiedVoices: [...copiedVoices, _copiedVoice(id, name)]);
+
   /// Without the voice [id] the user added. Its place is taken by the usual
   /// one.
   ListeningSettings withoutOwn(String id) => copyWith(
-    voice: voice == id ? const ListeningSettings().voice : null,
+    voice: voice == id ? _usualVoice(device) : null,
     ownVoices: [
       for (final voice in ownVoices)
+        if (voice.id != id) voice,
+    ],
+    copiedVoices: [
+      for (final voice in copiedVoices)
         if (voice.id != id) voice,
     ],
     favorites: {...favorites}..remove(id),
@@ -167,6 +212,9 @@ class ListeningSettings {
 
   static SpeechVoice _ownVoice(String id, String name) =>
       SpeechVoice(id, name, description: 'Your own voice');
+
+  static SpeechVoice _copiedVoice(String id, String name) =>
+      SpeechVoice(id, name, description: 'Copied from a recording');
 
   /// The same with some of it changed. The service, which can be null, is
   /// given as a function.
@@ -179,6 +227,7 @@ class ListeningSettings {
     Map<OnlineSpeechService, OnlineVoice>? online,
     bool? goesBack,
     List<SpeechVoice>? ownVoices,
+    List<SpeechVoice>? copiedVoices,
     Set<String>? favorites,
   }) => ListeningSettings(
     voice: voice ?? this.voice,
@@ -189,6 +238,7 @@ class ListeningSettings {
     online: online ?? this.online,
     goesBack: goesBack ?? this.goesBack,
     ownVoices: ownVoices ?? this.ownVoices,
+    copiedVoices: copiedVoices ?? this.copiedVoices,
     favorites: favorites ?? this.favorites,
   );
 
@@ -200,10 +250,14 @@ class ListeningSettings {
     'service': ?service?.id,
     if (!goesBack) 'goesBack': false,
     if (favorites.isNotEmpty) 'favorites': [...favorites],
-    if (ownVoices.isNotEmpty)
-      'ownVoices': [
-        for (final voice in ownVoices) {'id': voice.id, 'name': voice.name},
-      ],
+    for (final (key, voices) in [
+      ('ownVoices', ownVoices),
+      ('copiedVoices', copiedVoices),
+    ])
+      if (voices.isNotEmpty)
+        key: [
+          for (final voice in voices) {'id': voice.id, 'name': voice.name},
+        ],
     if (online.isNotEmpty)
       'online': {
         for (final MapEntry(:key, value: (:model, :voice)) in online.entries)

@@ -930,7 +930,12 @@ models, voices and prices come from its public lists (`onlineModelsProvider`).
 The choice, with the last voice at each service, and the speed are in prefs
 `listening_settings` (`ListeningSettings`), with the favorite voices and the
 names of those the user added: a file from Gradium's studio, which
-`VoiceFilesNotifier.addVoice` puts beside the downloaded ones. The EULA names both ways and
+`VoiceFilesNotifier.addVoice` puts beside the downloaded ones. For Pocket it is a voice the device copies
+from a recording (`CopyVoiceDialog`, `VoiceFilesNotifier.addCopy`, listed in
+`copiedVoices`): the first copy downloads 40 MB more, the recording stays in
+memory and isn't kept, and the user has to say that whoever is heard agreed,
+which Kyutai requires. Added voices are on one device only: they aren't synced
+or in backups, and a name whose file is missing is forgotten. The EULA names both ways and
 what the second sends to the service.
 
 `BookListening` (listening/domain/book_listening.dart) holds no pages. It
