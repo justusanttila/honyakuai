@@ -654,7 +654,7 @@ void main() {
     await settle(tester);
     await showBars(tester);
     final bar = tester.getRect(find.byType(ListeningBar));
-    for (final up in [2.0, 36.0]) {
+    for (final up in [2.0, 12.0]) {
       await tester.dragFrom(
         Offset(bar.center.dx, bar.bottom - up),
         const Offset(0, -200),
@@ -662,9 +662,9 @@ void main() {
       await settle(tester);
       expect(tester.getRect(find.byType(ListeningBar)), bar);
     }
-    // From its upper half it is still dragged.
+    // From a little higher, at the bar's own lower edge, it is dragged.
     await tester.dragFrom(
-      Offset(bar.center.dx, bar.top + 20),
+      Offset(bar.center.dx, bar.bottom - 16),
       const Offset(0, -200),
     );
     await settle(tester);
@@ -672,6 +672,38 @@ void main() {
       tester.getRect(find.byType(ListeningBar)).top,
       lessThan(bar.top - 150),
     );
+    await unmount(tester);
+  });
+
+  testWidgets('the voice’s bar is dragged by its buttons, also after holding '
+      'one down', (tester) async {
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await pump(tester, db);
+    await tester.tap(listen);
+    await settle(tester);
+    double top() => tester.getRect(find.byType(ListeningBar)).top;
+    for (final button in [
+      find.byTooltip('Voice and speed'),
+      find.byTooltip('Next sentence'),
+      play,
+    ]) {
+      for (final hold in [Duration.zero, const Duration(seconds: 1)]) {
+        for (final by in [-100.0, 100.0]) {
+          final before = top();
+          final finger = await tester.startGesture(tester.getCenter(button));
+          await tester.pump(hold);
+          for (var i = 0; i < 5; i++) {
+            await finger.moveBy(Offset(0, by / 5));
+            await tester.pump();
+          }
+          await finger.up();
+          await settle(tester);
+          expect(top(), moreOrLessEquals(before + by), reason: '$button $hold');
+        }
+      }
+    }
+    expect(speech.said, isEmpty);
     await unmount(tester);
   });
 
@@ -747,6 +779,12 @@ void main() {
     Finder arrow(IconData icon) =>
         find.descendant(of: wayBack, matching: find.byIcon(icon));
     expect(arrow(Icons.arrow_back), findsOneWidget);
+    Color? color(Finder button) => tester
+        .widget<IconButton>(
+          find.ancestor(of: button, matching: find.byType(IconButton)),
+        )
+        .color;
+    expect(color(arrow(Icons.arrow_back)), color(find.byIcon(Icons.tune)));
     expect(tester.getCenter(find.byTooltip('Voice and speed')), settings);
     await tester.tap(wayBack);
     await comeAlong(tester);

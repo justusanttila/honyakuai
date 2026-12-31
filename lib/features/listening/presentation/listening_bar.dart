@@ -42,23 +42,22 @@ class ListeningBar extends StatelessWidget {
   /// under it.
   static const height = 84.0;
 
+  /// How far that curve stands out under the rest of the bar.
+  static const curveUnder = (height - _BarShape._barHeight) / 2;
+
   /// Just the room its buttons need, three on each side of the play button,
   /// so that it covers little of the page.
   static const _maxWidth = 344.0;
 
   @override
   Widget build(BuildContext context) {
-    Widget button(
-      String tooltip,
-      Widget icon,
-      VoidCallback onPressed, {
-      Color? color,
-    }) => IconButton(
-      tooltip: tooltip,
-      icon: icon,
-      color: color ?? colors.muted,
-      onPressed: onPressed,
-    );
+    Widget button(String tooltip, Widget icon, VoidCallback onPressed) =>
+        IconButton(
+          tooltip: tooltip,
+          icon: icon,
+          color: colors.muted,
+          onPressed: onPressed,
+        );
     // The middle place is kept while it is empty, so that the others stay
     // where they are when the arrow comes and goes.
     Widget side(Widget first, Widget? middle, Widget last) => Expanded(
@@ -93,7 +92,6 @@ class ListeningBar extends StatelessWidget {
                       'Back to where the voice was',
                       Icon(isBefore ? Icons.arrow_back : Icons.arrow_forward),
                       onPressed,
-                      color: colors.text,
                     ),
                     null => null,
                   },
