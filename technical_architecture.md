@@ -91,7 +91,8 @@ lib/
 | `summary_lines` | What happens in a chapter, a line on the paragraph it is about (schema 29). `outdated` marks one whose text was edited by hand since. |
 | `word_readings` | How a word the voice says wrong is said, one per word and series (schema 34): `respelling` is what the user wrote. `symbols` is left from an earlier voice and empty in new ones. Synced with the library. |
 | `common_readings` | The same for every book, one per word (schema 35). Synced with the library. |
-| `favorite_voices` | The voices that come first in the voice lists (schema 36). Synced with the library. The user's own voices aren't here: their files are on one device, and so are their stars (`ListeningSettings.favorites`). |
+| `favorite_voices` | The voices that come first in the voice lists (schema 36). Synced with the library. Voices the user added from a file aren't here: they are on one device, and so are their stars (`ListeningSettings.favorites`). |
+| `copied_voices` | The voices copied from recordings (schema 38): name, the model that reads with it, and what was heard, at most 0.3 MB, from which each device makes the voice's file of about 7 MB. Synced with the library. |
 | `ai_sessions` | Stored model conversations per book: the long translation session (`translator`) and the editing assistant (`editor`). |
 | `book_images` | The pictures a book carries (an EPUB's images, keyed by their path in the book, and a web novel's illustrations, keyed by their https address): book, path, SHA-256, media type, size. The bytes are files named by the hash in the support folder's `book_images` (`BookImageStore`, books/data/book_image_store.dart). `books.imagesStoredAt` says they were copied. |
 
@@ -934,8 +935,13 @@ names of those the user added: a file from Gradium's studio, which
 from a recording (`CopyVoiceDialog`, `VoiceFilesNotifier.addCopy`, listed in
 `copiedVoices`): the first copy downloads 40 MB more, the recording stays in
 memory and isn't kept, and the user has to say that whoever is heard agreed,
-which Kyutai requires. Added voices are on one device only: they aren't synced
-or in backups, and a name whose file is missing is forgotten. The EULA names both ways and
+which Kyutai requires. The library keeps what was heard (`copied_voices`), so
+the voice syncs and is in backups. While the Listen sheet shows Pocket,
+`VoiceFilesNotifier` follows that table: it makes the voices whose files this
+device lacks, and deletes those that are gone from the library
+(`ListeningSettings.libraryVoices` are the ones that came from it). Voices from
+a file, and those that build 41 copied, are on one device only: they aren't
+synced or in backups, and a name whose file is missing is forgotten. The EULA names both ways and
 what the second sends to the service.
 
 `BookListening` (listening/domain/book_listening.dart) holds no pages. It

@@ -170,14 +170,21 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
 
   Future<void> _removeVoice(SpeechVoice voice) async {
     final model = _shown;
+    final isEverywhere = ref
+        .read(listeningSettingsProvider)
+        .libraryVoices
+        .contains(voice.id);
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Remove ${voice.name}?'),
         content: Text(
           model.copiesVoices
-              ? 'It is deleted from this device. To have it again, you need a '
-                    'new recording.'
+              ? isEverywhere
+                    ? 'It is deleted from all your devices that sync. To have '
+                          'it again, you need a new recording.'
+                    : 'It is deleted from this device. To have it again, you '
+                          'need a new recording.'
               : 'Its file is deleted from this device. You can add it again '
                     'from Gradium Studio.',
         ),
@@ -685,6 +692,9 @@ class _ListeningSheetState extends ConsumerState<ListeningSheet> {
               ),
           ],
         ),
+      if (settings.device.copiesVoices)
+        if (ref.watch(arrivingVoiceProvider) case final name?)
+          Text('Getting $name ready…', style: quiet),
       const SizedBox(height: 8),
       if (settings.device.hasSpeed)
         ..._speedSlider(settings, theme, quiet, (

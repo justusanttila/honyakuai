@@ -904,6 +904,60 @@ void main() {
     expect(await b.db.favoriteVoicesDao.watchAll().first, contains('tilly'));
   });
 
+  test(
+    'a copied voice reaches the other device, and leaves it again',
+    () async {
+      final a = await device('a');
+      final b = await device('b');
+      final heard = Uint8List.fromList([
+        for (var i = 0; i < 3000; i++) i % 256,
+      ]);
+      await a.db.copiedVoicesDao.add(
+        'copied-1',
+        model: 'pocket',
+        name: 'Grandpa',
+        heard: heard,
+      );
+      await a.sync.sync([libraryScope]);
+      await b.sync.sync([libraryScope]);
+      expect(await b.db.copiedVoicesDao.watch('pocket').first, [
+        (id: 'copied-1', name: 'Grandpa'),
+      ]);
+      expect(await b.db.copiedVoicesDao.heardOf('copied-1'), heard);
+
+      await b.db.copiedVoicesDao.remove('copied-1');
+      await b.sync.sync([libraryScope]);
+      await a.sync.sync([libraryScope]);
+      expect(await a.db.copiedVoicesDao.heardOf('copied-1'), null);
+    },
+  );
+
+  test('a database from version 37 can keep copied voices', () async {
+    final file = File('${tmp.path}/v37.sqlite');
+    final first = AppDatabase.connect(DatabaseConnection(NativeDatabase(file)));
+    await first.favoriteVoicesDao.add('tilly');
+    await first.close();
+    final db = AppDatabase.connect(
+      DatabaseConnection(
+        NativeDatabase(
+          file,
+          setup: (raw) => raw.execute(
+            'DROP TABLE copied_voices; PRAGMA user_version = 37;',
+          ),
+        ),
+      ),
+    );
+    addTearDown(db.close);
+    await db.copiedVoicesDao.add(
+      'copied-1',
+      model: 'pocket',
+      name: 'Me',
+      heard: Uint8List(3),
+    );
+    expect(await db.copiedVoicesDao.watch('pocket').first, hasLength(1));
+    expect(await db.favoriteVoicesDao.watchAll().first, {'tilly'});
+  });
+
   test('a database from version 35 can keep favorite voices', () async {
     final file = File('${tmp.path}/v35.sqlite');
     final first = AppDatabase.connect(DatabaseConnection(NativeDatabase(file)));

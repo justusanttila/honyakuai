@@ -123,7 +123,16 @@ void main() {
       final back = stored(copied.toJson());
       expect(back.voice, 'copied-1');
       expect(back.addedVoices.map((v) => v.name), ['Me']);
-      expect(back.isAdded('copied-1'), isTrue);
+      expect(back.isOnlyHere('copied-1'), isFalse);
+      expect(back.isOnlyHere('own-1'), isTrue);
+      expect(
+        stored({
+          'copiedVoices': [
+            {'id': 'old', 'name': 'Of build 41'},
+          ],
+        }).isOnlyHere('old'),
+        isTrue,
+      );
       expect(back.onDevice(deviceSpeechModel).addedVoices.map((v) => v.name), [
         'Grandpa',
       ]);
@@ -132,6 +141,7 @@ void main() {
       expect(without.voice, 'anna');
       expect(without.addedVoices, isEmpty);
       expect(without.favorites, isEmpty);
+      expect(without.libraryVoices, isEmpty);
       expect(without.ownVoices, hasLength(1));
     });
 

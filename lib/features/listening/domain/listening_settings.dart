@@ -19,6 +19,7 @@ class ListeningSettings {
     this.goesBack = true,
     this.ownVoices = const [],
     this.copiedVoices = const [],
+    this.libraryVoices = const {},
     this.favorites = const {},
   });
 
@@ -29,6 +30,7 @@ class ListeningSettings {
     final speed = json['speed'];
     final saved = json['online'];
     final favorites = json['favorites'];
+    final inLibrary = json['libraryVoices'];
     List<SpeechVoice> added(
       String key,
       SpeechVoice Function(String id, String name) voiceOf,
@@ -70,6 +72,7 @@ class ListeningSettings {
       goesBack: json['goesBack'] != false,
       ownVoices: own,
       copiedVoices: copied,
+      libraryVoices: {if (inLibrary is List) ...inLibrary.whereType<String>()},
       favorites: {if (favorites is List) ...favorites.whereType<String>()},
       online: {
         if (saved is Map)
@@ -118,16 +121,22 @@ class ListeningSettings {
   /// are on this device only.
   final List<SpeechVoice> ownVoices;
 
-  /// The voices the user had [SpeechModel.pocket] copy from a recording. They
-  /// are on this device only too.
+  /// The voices copied from recordings that [SpeechModel.pocket] can read with
+  /// on this device.
   final List<SpeechVoice> copiedVoices;
+
+  /// The ids of those among [copiedVoices] that the library has, so that they
+  /// are on the user's other devices too. Those that build 41 copied are only
+  /// here.
+  final Set<String> libraryVoices;
 
   /// Those the user added to the voices of [device].
   List<SpeechVoice> get addedVoices =>
       _addedTo(device, ownVoices, copiedVoices);
 
-  /// Whether the user added the voice [id], to whichever model.
-  bool isAdded(String id) =>
+  /// Whether the user added the voice [id] and it is on this device only.
+  bool isOnlyHere(String id) =>
+      !libraryVoices.contains(id) &&
       [...ownVoices, ...copiedVoices].any((voice) => voice.id == id);
 
   /// The ids of those among the added voices that come first in the lists. The
@@ -191,9 +200,15 @@ class ListeningSettings {
   ListeningSettings withOwn(String id, String name) =>
       copyWith(ownVoices: [...ownVoices, _ownVoice(id, name)]);
 
-  /// With the voice [name], copied from a recording, added as [id].
-  ListeningSettings withCopied(String id, String name) =>
-      copyWith(copiedVoices: [...copiedVoices, _copiedVoice(id, name)]);
+  /// With the voice [name], which the library has as [id].
+  ListeningSettings withCopied(String id, String name) => copyWith(
+    copiedVoices: [
+      for (final voice in copiedVoices)
+        if (voice.id != id) voice,
+      _copiedVoice(id, name),
+    ],
+    libraryVoices: {...libraryVoices, id},
+  );
 
   /// Without the voice [id] the user added. Its place is taken by the usual
   /// one.
@@ -207,6 +222,7 @@ class ListeningSettings {
       for (final voice in copiedVoices)
         if (voice.id != id) voice,
     ],
+    libraryVoices: {...libraryVoices}..remove(id),
     favorites: {...favorites}..remove(id),
   );
 
@@ -228,6 +244,7 @@ class ListeningSettings {
     bool? goesBack,
     List<SpeechVoice>? ownVoices,
     List<SpeechVoice>? copiedVoices,
+    Set<String>? libraryVoices,
     Set<String>? favorites,
   }) => ListeningSettings(
     voice: voice ?? this.voice,
@@ -239,6 +256,7 @@ class ListeningSettings {
     goesBack: goesBack ?? this.goesBack,
     ownVoices: ownVoices ?? this.ownVoices,
     copiedVoices: copiedVoices ?? this.copiedVoices,
+    libraryVoices: libraryVoices ?? this.libraryVoices,
     favorites: favorites ?? this.favorites,
   );
 
@@ -258,6 +276,7 @@ class ListeningSettings {
         key: [
           for (final voice in voices) {'id': voice.id, 'name': voice.name},
         ],
+    if (libraryVoices.isNotEmpty) 'libraryVoices': [...libraryVoices],
     if (online.isNotEmpty)
       'online': {
         for (final MapEntry(:key, value: (:model, :voice)) in online.entries)

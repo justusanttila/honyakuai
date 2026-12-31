@@ -393,6 +393,14 @@ MigrationStrategy buildAppDatabaseMigration(AppDatabase db) {
             .get();
         if (own.isEmpty) await m.createTable(db.voiceReadings);
       }
+
+      if (from < 38 && to >= 38) {
+        // The voices copied from recordings.
+        final copied = await db
+            .customSelect('PRAGMA table_info(copied_voices)')
+            .get();
+        if (copied.isEmpty) await m.createTable(db.copiedVoices);
+      }
     },
   );
 }

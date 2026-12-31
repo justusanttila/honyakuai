@@ -182,6 +182,7 @@ class _LibraryHooks implements AccountDatabaseHooks {
             '(SELECT COUNT(*) FROM books) AS books, '
             '(SELECT COUNT(*) FROM projects WHERE name != ?) AS series, '
             '(SELECT COUNT(*) FROM shelves) AS shelves, '
+            '(SELECT COUNT(*) FROM copied_voices) AS voices, '
             '(SELECT COUNT(*) FROM common_readings) '
             '+ (SELECT COUNT(*) FROM voice_readings) AS readings, '
             '(SELECT COUNT(*) FROM glossary_entries WHERE is_system = 0) '

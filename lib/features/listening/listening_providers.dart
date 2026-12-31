@@ -44,7 +44,7 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
 
   /// Puts the voice [id] first in the lists, or back in its place.
   Future<void> favor(String id, {required bool favorite}) async {
-    if (!state.isAdded(id)) {
+    if (!state.isOnlyHere(id)) {
       final dao = ref.read(databaseProvider).favoriteVoicesDao;
       return favorite ? dao.add(id) : dao.remove(id);
     }
@@ -61,7 +61,7 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
   Future<void> _handOver(FavoriteVoicesDao dao) async {
     final others = {
       for (final id in state.favorites)
-        if (!state.isAdded(id)) id,
+        if (!state.isOnlyHere(id)) id,
     };
     if (others.isEmpty) return;
     for (final id in others) {
@@ -172,6 +172,57 @@ final onlineModelsProvider =
       retry: (_, _) => null,
     );
 
+/// The voices that the open library has for a model, copied from recordings on
+/// any of the user's devices.
+final copiedVoicesProvider =
+    StreamProvider.family<List<({String id, String name})>, String>((
+      ref,
+      model,
+    ) {
+      // While another library opens, an empty one stands in for it, and no
+      // voice is gone because of that.
+      final isSwitching =
+          ref.watch(openLibraryProvider) == null &&
+          ref.watch(accountStorageProvider) != null;
+      final db = ref.watch(databaseProvider);
+      return isSwitching
+          ? const Stream.empty()
+          : db.copiedVoicesDao.watch(model);
+    });
+
+/// Copies voices, and makes them again on the other devices.
+class VoiceMaker {
+  const VoiceMaker();
+
+  Future<Uint8List> copy(
+    SpeechModel model,
+    ModelStore store,
+    String id,
+    SpeechAudio recording,
+  ) => copyVoice(model, store, id, recording);
+
+  Future<void> build(
+    SpeechModel model,
+    ModelStore store,
+    String id,
+    Uint8List heard,
+  ) => buildVoice(model, store, id, heard);
+}
+
+final voiceMakerProvider = Provider((ref) => const VoiceMaker());
+
+/// The name of the voice that is being made because another device copied it.
+class ArrivingVoiceNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? name) => state = name;
+}
+
+final arrivingVoiceProvider = NotifierProvider<ArrivingVoiceNotifier, String?>(
+  ArrivingVoiceNotifier.new,
+);
+
 /// Whether the voices of a model are on the device, and how their download is doing.
 class VoiceFiles {
   const VoiceFiles({this.missing, this.progress, this.error});
@@ -201,6 +252,11 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
       unawaited(_deleteOld());
     }
     unawaited(_forgetLost());
+    if (model.copiesVoices) {
+      ref.listen(copiedVoicesProvider(model.id), (_, next) {
+        if (next case AsyncData(isLoading: false, :final value)) follow(value);
+      }, fireImmediately: true);
+    }
     return const VoiceFiles();
   }
 
@@ -245,7 +301,13 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
         onDownload?.call(null);
       }
       final id = 'copied-${DateTime.now().microsecondsSinceEpoch}';
-      await copyVoice(model, store, id, recording);
+      final heard = await ref
+          .read(voiceMakerProvider)
+          .copy(model, store, id, recording);
+      await ref
+          .read(databaseProvider)
+          .copiedVoicesDao
+          .add(id, model: model.id, name: name, heard: heard);
       ref.read(listeningSettingsProvider.notifier).addCopied(id, name);
       return id;
     } finally {
@@ -253,8 +315,23 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     }
   }
 
+  /// Deletes a voice of the user's, and one that the library has from their
+  /// other devices too.
   Future<void> removeVoice(String id) async {
+    final isEverywhere = ref
+        .read(listeningSettingsProvider)
+        .libraryVoices
+        .contains(id);
     ref.read(listeningSettingsProvider.notifier).removeOwn(id);
+    if (isEverywhere) {
+      final db = ref.read(databaseProvider);
+      await db.copiedVoicesDao.remove(id);
+      await db.favoriteVoicesDao.remove(id);
+    }
+    await _deleteFile(id);
+  }
+
+  Future<void> _deleteFile(String id) async {
     try {
       await (await _store).removeVoice(model, id);
     } catch (e, st) {
@@ -262,8 +339,79 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     }
   }
 
+  /// The voices the library had last, while they wait to be gone through.
+  List<({String id, String name})>? _toFollow;
+  bool _follows = false;
+
+  /// Those that could not be made, which aren't tried again until the app
+  /// starts anew.
+  final _failed = <String>{};
+
+  /// Has the device read with the voices that the [library] has: makes those
+  /// that came from another device, and deletes those that are gone.
+  Future<void> follow(List<({String id, String name})> library) async {
+    _toFollow = library;
+    if (_follows) return;
+    _follows = true;
+    try {
+      while (_toFollow != null && ref.mounted) {
+        final next = _toFollow!;
+        _toFollow = null;
+        await _followOnce(next);
+      }
+    } catch (e, st) {
+      AppLogger().e('Following the voices failed', error: e, stackTrace: st);
+    } finally {
+      _follows = false;
+      if (ref.mounted) ref.read(arrivingVoiceProvider.notifier).set(null);
+    }
+  }
+
+  Future<void> _followOnce(List<({String id, String name})> library) async {
+    final store = await _store;
+    if (!ref.mounted) return;
+    final settings = ref.read(listeningSettingsProvider.notifier);
+    final before = ref.read(listeningSettingsProvider);
+    for (final id in before.libraryVoices) {
+      if (library.any((voice) => voice.id == id)) continue;
+      settings.removeOwn(id);
+      await _deleteFile(id);
+    }
+    // It goes on once they are downloaded.
+    if (!await store.isDownloaded(model)) return;
+    for (final (:id, :name) in library) {
+      if (!ref.mounted) return;
+      if (_failed.contains(id)) continue;
+      final dao = ref.read(databaseProvider).copiedVoicesDao;
+      if (!await store.hasVoice(model, id)) {
+        final heard = await dao.heardOf(id);
+        if (heard == null || !ref.mounted) continue;
+        ref.read(arrivingVoiceProvider.notifier).set(name);
+        try {
+          await ref.read(voiceMakerProvider).build(model, store, id, heard);
+        } catch (e, st) {
+          AppLogger().e('Making a voice failed', error: e, stackTrace: st);
+          _failed.add(id);
+          continue;
+        }
+        // Deleted meanwhile, or another library is open.
+        if (await dao.heardOf(id) == null) {
+          await _deleteFile(id);
+          continue;
+        }
+      }
+      if (!ref.mounted) return;
+      final now = ref.read(listeningSettingsProvider);
+      if (now.libraryVoices.contains(id) &&
+          now.copiedVoices.any((voice) => voice.id == id)) {
+        continue;
+      }
+      settings.addCopied(id, name);
+    }
+  }
+
   /// The settings may come from the backup of another device, which has no
-  /// voices in it.
+  /// voices in it. Those that the library has are made again ([follow]).
   Future<void> _forgetLost() async {
     final settings = ref.read(listeningSettingsProvider);
     final own = model.id == deviceSpeechModel.id
@@ -273,6 +421,7 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     try {
       final store = await _store;
       for (final voice in own) {
+        if (settings.libraryVoices.contains(voice.id)) continue;
         if (await store.hasVoice(model, voice.id)) continue;
         if (!ref.mounted) return;
         ref.read(listeningSettingsProvider.notifier).removeOwn(voice.id);
@@ -320,6 +469,10 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     }
     state = VoiceFiles(missing: missing);
     await look(error: error);
+    if (!ref.mounted || !model.copiesVoices) return;
+    if (ref.read(copiedVoicesProvider(model.id)).value case final library?) {
+      await follow(library);
+    }
   }
 
   Future<void> cancel() async => (await _store).cancel(model);

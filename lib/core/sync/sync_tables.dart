@@ -138,6 +138,13 @@ List<SyncedTable> honyakuSyncTables() => [
     scope: RowScope.fixed(libraryScope),
     uidFrom: "'voice/' || {row}.voice",
   ),
+  // The voices copied from recordings, each made again on every device.
+  const SyncedTable(
+    'copied_voices',
+    columns: ['voice', 'model', 'name', 'heard', 'added_at'],
+    scope: RowScope.fixed(libraryScope),
+    uidFrom: "'copied/' || {row}.voice",
+  ),
   // Shelves and what is on them belong to the library, like the series:
   // every device sees every shelf, whichever books it holds, so a shelf
   // can be the unit a device chooses to keep ("sync this shelf").

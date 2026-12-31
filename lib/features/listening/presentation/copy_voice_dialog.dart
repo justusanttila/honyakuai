@@ -299,8 +299,9 @@ class _CopyVoiceDialogState extends ConsumerState<CopyVoiceDialog> {
               ),
               Text(
                 'The copy is made on this device. The recording isn’t sent '
-                'anywhere, and isn’t kept. The first time, 40 MB are '
-                'downloaded for it.',
+                'anywhere, and isn’t kept. The voice syncs with your '
+                'library, encrypted. The first time, 40 MB are downloaded '
+                'for it.',
                 style: quiet,
               ),
               Align(
