@@ -1,7 +1,8 @@
 import 'package:drift/drift.dart';
 
-/// The voices the user put first in the lists. Those they added themselves
-/// aren't here: their files are on one device only.
+/// The voices the user put first in the lists. Those they added themselves are
+/// only here when the library has them (`copied_voices`); the files of others
+/// are on one device.
 @DataClassName('FavoriteVoiceData')
 class FavoriteVoices extends Table {
   @override

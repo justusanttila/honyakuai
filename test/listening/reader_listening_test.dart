@@ -313,6 +313,18 @@ void main() {
     await press('Try the voice');
     expect(speech.log, contains('read copied-1 1.0'));
 
+    // The list finds it by a tag, also when another was on.
+    await tester.tap(find.byKey(const Key('listening-voice')));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilterChip, 'UK'));
+    await settle(tester);
+    expect(find.widgetWithText(MenuItemButton, 'Grandpa'), findsNothing);
+    await tester.tap(find.widgetWithText(FilterChip, 'Yours'));
+    await settle(tester);
+    expect(find.byType(MenuItemButton), findsOneWidget);
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Grandpa'));
+    await settle(tester);
+
     await press('Remove Grandpa');
     await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
     await settle(tester);

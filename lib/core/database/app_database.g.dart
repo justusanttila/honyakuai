@@ -8768,6 +8768,458 @@ class FavoriteVoicesCompanion extends UpdateCompanion<FavoriteVoiceData> {
   }
 }
 
+class $CopiedVoicesTable extends CopiedVoices
+    with TableInfo<$CopiedVoicesTable, CopiedVoiceData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CopiedVoicesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _voiceMeta = const VerificationMeta('voice');
+  @override
+  late final GeneratedColumn<String> voice = GeneratedColumn<String>(
+    'voice',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _modelMeta = const VerificationMeta('model');
+  @override
+  late final GeneratedColumn<String> model = GeneratedColumn<String>(
+    'model',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _heardMeta = const VerificationMeta('heard');
+  @override
+  late final GeneratedColumn<Uint8List> heard = GeneratedColumn<Uint8List>(
+    'heard',
+    aliasedName,
+    false,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _addedAtMeta = const VerificationMeta(
+    'addedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> addedAt = GeneratedColumn<DateTime>(
+    'added_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    voice,
+    model,
+    name,
+    heard,
+    addedAt,
+    uid,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'copied_voices';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CopiedVoiceData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('voice')) {
+      context.handle(
+        _voiceMeta,
+        voice.isAcceptableOrUnknown(data['voice']!, _voiceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_voiceMeta);
+    }
+    if (data.containsKey('model')) {
+      context.handle(
+        _modelMeta,
+        model.isAcceptableOrUnknown(data['model']!, _modelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_modelMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('heard')) {
+      context.handle(
+        _heardMeta,
+        heard.isAcceptableOrUnknown(data['heard']!, _heardMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_heardMeta);
+    }
+    if (data.containsKey('added_at')) {
+      context.handle(
+        _addedAtMeta,
+        addedAt.isAcceptableOrUnknown(data['added_at']!, _addedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_addedAtMeta);
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CopiedVoiceData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CopiedVoiceData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      voice: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}voice'],
+      )!,
+      model: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      heard: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}heard'],
+      )!,
+      addedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}added_at'],
+      )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
+    );
+  }
+
+  @override
+  $CopiedVoicesTable createAlias(String alias) {
+    return $CopiedVoicesTable(attachedDatabase, alias);
+  }
+}
+
+class CopiedVoiceData extends DataClass implements Insertable<CopiedVoiceData> {
+  final int id;
+
+  /// The voice's id, the same on every device.
+  final String voice;
+
+  /// The id of the model that reads with it, such as `pocket`.
+  final String model;
+  final String name;
+
+  /// What was heard, at most 0.3 MB.
+  final Uint8List heard;
+  final DateTime addedAt;
+
+  /// The row's id on every device, for sync (`drift_row_sync`).
+  final String? uid;
+  const CopiedVoiceData({
+    required this.id,
+    required this.voice,
+    required this.model,
+    required this.name,
+    required this.heard,
+    required this.addedAt,
+    this.uid,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['voice'] = Variable<String>(voice);
+    map['model'] = Variable<String>(model);
+    map['name'] = Variable<String>(name);
+    map['heard'] = Variable<Uint8List>(heard);
+    map['added_at'] = Variable<DateTime>(addedAt);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
+    return map;
+  }
+
+  CopiedVoicesCompanion toCompanion(bool nullToAbsent) {
+    return CopiedVoicesCompanion(
+      id: Value(id),
+      voice: Value(voice),
+      model: Value(model),
+      name: Value(name),
+      heard: Value(heard),
+      addedAt: Value(addedAt),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
+    );
+  }
+
+  factory CopiedVoiceData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CopiedVoiceData(
+      id: serializer.fromJson<int>(json['id']),
+      voice: serializer.fromJson<String>(json['voice']),
+      model: serializer.fromJson<String>(json['model']),
+      name: serializer.fromJson<String>(json['name']),
+      heard: serializer.fromJson<Uint8List>(json['heard']),
+      addedAt: serializer.fromJson<DateTime>(json['addedAt']),
+      uid: serializer.fromJson<String?>(json['uid']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'voice': serializer.toJson<String>(voice),
+      'model': serializer.toJson<String>(model),
+      'name': serializer.toJson<String>(name),
+      'heard': serializer.toJson<Uint8List>(heard),
+      'addedAt': serializer.toJson<DateTime>(addedAt),
+      'uid': serializer.toJson<String?>(uid),
+    };
+  }
+
+  CopiedVoiceData copyWith({
+    int? id,
+    String? voice,
+    String? model,
+    String? name,
+    Uint8List? heard,
+    DateTime? addedAt,
+    Value<String?> uid = const Value.absent(),
+  }) => CopiedVoiceData(
+    id: id ?? this.id,
+    voice: voice ?? this.voice,
+    model: model ?? this.model,
+    name: name ?? this.name,
+    heard: heard ?? this.heard,
+    addedAt: addedAt ?? this.addedAt,
+    uid: uid.present ? uid.value : this.uid,
+  );
+  CopiedVoiceData copyWithCompanion(CopiedVoicesCompanion data) {
+    return CopiedVoiceData(
+      id: data.id.present ? data.id.value : this.id,
+      voice: data.voice.present ? data.voice.value : this.voice,
+      model: data.model.present ? data.model.value : this.model,
+      name: data.name.present ? data.name.value : this.name,
+      heard: data.heard.present ? data.heard.value : this.heard,
+      addedAt: data.addedAt.present ? data.addedAt.value : this.addedAt,
+      uid: data.uid.present ? data.uid.value : this.uid,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CopiedVoiceData(')
+          ..write('id: $id, ')
+          ..write('voice: $voice, ')
+          ..write('model: $model, ')
+          ..write('name: $name, ')
+          ..write('heard: $heard, ')
+          ..write('addedAt: $addedAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    voice,
+    model,
+    name,
+    $driftBlobEquality.hash(heard),
+    addedAt,
+    uid,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CopiedVoiceData &&
+          other.id == this.id &&
+          other.voice == this.voice &&
+          other.model == this.model &&
+          other.name == this.name &&
+          $driftBlobEquality.equals(other.heard, this.heard) &&
+          other.addedAt == this.addedAt &&
+          other.uid == this.uid);
+}
+
+class CopiedVoicesCompanion extends UpdateCompanion<CopiedVoiceData> {
+  final Value<int> id;
+  final Value<String> voice;
+  final Value<String> model;
+  final Value<String> name;
+  final Value<Uint8List> heard;
+  final Value<DateTime> addedAt;
+  final Value<String?> uid;
+  const CopiedVoicesCompanion({
+    this.id = const Value.absent(),
+    this.voice = const Value.absent(),
+    this.model = const Value.absent(),
+    this.name = const Value.absent(),
+    this.heard = const Value.absent(),
+    this.addedAt = const Value.absent(),
+    this.uid = const Value.absent(),
+  });
+  CopiedVoicesCompanion.insert({
+    this.id = const Value.absent(),
+    required String voice,
+    required String model,
+    required String name,
+    required Uint8List heard,
+    required DateTime addedAt,
+    this.uid = const Value.absent(),
+  }) : voice = Value(voice),
+       model = Value(model),
+       name = Value(name),
+       heard = Value(heard),
+       addedAt = Value(addedAt);
+  static Insertable<CopiedVoiceData> custom({
+    Expression<int>? id,
+    Expression<String>? voice,
+    Expression<String>? model,
+    Expression<String>? name,
+    Expression<Uint8List>? heard,
+    Expression<DateTime>? addedAt,
+    Expression<String>? uid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (voice != null) 'voice': voice,
+      if (model != null) 'model': model,
+      if (name != null) 'name': name,
+      if (heard != null) 'heard': heard,
+      if (addedAt != null) 'added_at': addedAt,
+      if (uid != null) 'uid': uid,
+    });
+  }
+
+  CopiedVoicesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? voice,
+    Value<String>? model,
+    Value<String>? name,
+    Value<Uint8List>? heard,
+    Value<DateTime>? addedAt,
+    Value<String?>? uid,
+  }) {
+    return CopiedVoicesCompanion(
+      id: id ?? this.id,
+      voice: voice ?? this.voice,
+      model: model ?? this.model,
+      name: name ?? this.name,
+      heard: heard ?? this.heard,
+      addedAt: addedAt ?? this.addedAt,
+      uid: uid ?? this.uid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (voice.present) {
+      map['voice'] = Variable<String>(voice.value);
+    }
+    if (model.present) {
+      map['model'] = Variable<String>(model.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (heard.present) {
+      map['heard'] = Variable<Uint8List>(heard.value);
+    }
+    if (addedAt.present) {
+      map['added_at'] = Variable<DateTime>(addedAt.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CopiedVoicesCompanion(')
+          ..write('id: $id, ')
+          ..write('voice: $voice, ')
+          ..write('model: $model, ')
+          ..write('name: $name, ')
+          ..write('heard: $heard, ')
+          ..write('addedAt: $addedAt, ')
+          ..write('uid: $uid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $VoiceReadingsTable extends VoiceReadings
     with TableInfo<$VoiceReadingsTable, VoiceReadingData> {
   @override
@@ -9306,6 +9758,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $WordReadingEntriesTable(this);
   late final $CommonReadingsTable commonReadings = $CommonReadingsTable(this);
   late final $FavoriteVoicesTable favoriteVoices = $FavoriteVoicesTable(this);
+  late final $CopiedVoicesTable copiedVoices = $CopiedVoicesTable(this);
   late final $VoiceReadingsTable voiceReadings = $VoiceReadingsTable(this);
   late final Index paragraphsUntranslated = Index(
     'paragraphs_untranslated',
@@ -9338,6 +9791,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final FavoriteVoicesDao favoriteVoicesDao = FavoriteVoicesDao(
     this as AppDatabase,
   );
+  late final CopiedVoicesDao copiedVoicesDao = CopiedVoicesDao(
+    this as AppDatabase,
+  );
   late final VoiceReadingsDao voiceReadingsDao = VoiceReadingsDao(
     this as AppDatabase,
   );
@@ -9362,6 +9818,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     wordReadingEntries,
     commonReadings,
     favoriteVoices,
+    copiedVoices,
     voiceReadings,
     paragraphsUntranslated,
     paragraphNotesParagraph,
@@ -15502,6 +15959,247 @@ typedef $$FavoriteVoicesTableProcessedTableManager =
       FavoriteVoiceData,
       PrefetchHooks Function()
     >;
+typedef $$CopiedVoicesTableCreateCompanionBuilder =
+    CopiedVoicesCompanion Function({
+      Value<int> id,
+      required String voice,
+      required String model,
+      required String name,
+      required Uint8List heard,
+      required DateTime addedAt,
+      Value<String?> uid,
+    });
+typedef $$CopiedVoicesTableUpdateCompanionBuilder =
+    CopiedVoicesCompanion Function({
+      Value<int> id,
+      Value<String> voice,
+      Value<String> model,
+      Value<String> name,
+      Value<Uint8List> heard,
+      Value<DateTime> addedAt,
+      Value<String?> uid,
+    });
+
+class $$CopiedVoicesTableFilterComposer
+    extends Composer<_$AppDatabase, $CopiedVoicesTable> {
+  $$CopiedVoicesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get voice => $composableBuilder(
+    column: $table.voice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get model => $composableBuilder(
+    column: $table.model,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get heard => $composableBuilder(
+    column: $table.heard,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get addedAt => $composableBuilder(
+    column: $table.addedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CopiedVoicesTableOrderingComposer
+    extends Composer<_$AppDatabase, $CopiedVoicesTable> {
+  $$CopiedVoicesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get voice => $composableBuilder(
+    column: $table.voice,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get model => $composableBuilder(
+    column: $table.model,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<Uint8List> get heard => $composableBuilder(
+    column: $table.heard,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get addedAt => $composableBuilder(
+    column: $table.addedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CopiedVoicesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CopiedVoicesTable> {
+  $$CopiedVoicesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get voice =>
+      $composableBuilder(column: $table.voice, builder: (column) => column);
+
+  GeneratedColumn<String> get model =>
+      $composableBuilder(column: $table.model, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<Uint8List> get heard =>
+      $composableBuilder(column: $table.heard, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get addedAt =>
+      $composableBuilder(column: $table.addedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
+}
+
+class $$CopiedVoicesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CopiedVoicesTable,
+          CopiedVoiceData,
+          $$CopiedVoicesTableFilterComposer,
+          $$CopiedVoicesTableOrderingComposer,
+          $$CopiedVoicesTableAnnotationComposer,
+          $$CopiedVoicesTableCreateCompanionBuilder,
+          $$CopiedVoicesTableUpdateCompanionBuilder,
+          (
+            CopiedVoiceData,
+            BaseReferences<_$AppDatabase, $CopiedVoicesTable, CopiedVoiceData>,
+          ),
+          CopiedVoiceData,
+          PrefetchHooks Function()
+        > {
+  $$CopiedVoicesTableTableManager(_$AppDatabase db, $CopiedVoicesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CopiedVoicesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CopiedVoicesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CopiedVoicesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> voice = const Value.absent(),
+                Value<String> model = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<Uint8List> heard = const Value.absent(),
+                Value<DateTime> addedAt = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
+              }) => CopiedVoicesCompanion(
+                id: id,
+                voice: voice,
+                model: model,
+                name: name,
+                heard: heard,
+                addedAt: addedAt,
+                uid: uid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String voice,
+                required String model,
+                required String name,
+                required Uint8List heard,
+                required DateTime addedAt,
+                Value<String?> uid = const Value.absent(),
+              }) => CopiedVoicesCompanion.insert(
+                id: id,
+                voice: voice,
+                model: model,
+                name: name,
+                heard: heard,
+                addedAt: addedAt,
+                uid: uid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CopiedVoicesTable, CopiedVoiceData>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CopiedVoicesTable,
+                    CopiedVoiceData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CopiedVoicesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CopiedVoicesTable,
+      CopiedVoiceData,
+      $$CopiedVoicesTableFilterComposer,
+      $$CopiedVoicesTableOrderingComposer,
+      $$CopiedVoicesTableAnnotationComposer,
+      $$CopiedVoicesTableCreateCompanionBuilder,
+      $$CopiedVoicesTableUpdateCompanionBuilder,
+      (
+        CopiedVoiceData,
+        BaseReferences<_$AppDatabase, $CopiedVoicesTable, CopiedVoiceData>,
+      ),
+      CopiedVoiceData,
+      PrefetchHooks Function()
+    >;
 typedef $$VoiceReadingsTableCreateCompanionBuilder =
     VoiceReadingsCompanion Function({
       Value<int> id,
@@ -15806,6 +16504,8 @@ class $AppDatabaseManager {
       $$CommonReadingsTableTableManager(_db, _db.commonReadings);
   $$FavoriteVoicesTableTableManager get favoriteVoices =>
       $$FavoriteVoicesTableTableManager(_db, _db.favoriteVoices);
+  $$CopiedVoicesTableTableManager get copiedVoices =>
+      $$CopiedVoicesTableTableManager(_db, _db.copiedVoices);
   $$VoiceReadingsTableTableManager get voiceReadings =>
       $$VoiceReadingsTableTableManager(_db, _db.voiceReadings);
 }
