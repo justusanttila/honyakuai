@@ -112,6 +112,25 @@ List<SyncedTable> honyakuSyncTables() => [
     scope: RowScope.fixed(libraryScope),
     uidFrom: "'reading/' || lower({row}.word)",
   ),
+  // Those of a voice that has words of its own, for a series or every book.
+  const SyncedTable(
+    'voice_readings',
+    columns: [
+      'voice',
+      'everywhere',
+      'word',
+      'respelling',
+      'updated_at',
+      'project_id',
+    ],
+    scope: RowScope.fixed(libraryScope),
+    references: {'project_id': 'projects'},
+    uidFrom:
+        "'reading/' || {row}.voice || '/' || "
+        "CASE WHEN {row}.everywhere = 1 THEN '' "
+        "ELSE (SELECT uid FROM projects WHERE id = {row}.project_id) || '/' "
+        'END || lower({row}.word)',
+  ),
   // The voices that come first in the lists.
   const SyncedTable(
     'favorite_voices',

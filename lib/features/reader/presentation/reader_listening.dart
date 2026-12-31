@@ -109,24 +109,26 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
           .getApiKeyFor(service.id);
       return (key ?? '').isNotEmpty;
     }
-    if (ref.read(voiceFilesProvider).isReady) return true;
-    return (await ref.read(voiceFilesProvider.notifier).look()).isReady;
+    final files = voiceFilesProvider(settings.device);
+    if (ref.read(files).isReady) return true;
+    return (await ref.read(files.notifier).look()).isReady;
   }
 
   /// Sees the voices come in while they are downloaded.
-  ProviderSubscription<VoiceFiles>? _files;
-  bool _downloads = false;
+  List<ProviderSubscription<VoiceFiles>>? _files;
+  final _downloads = <String>{};
 
   /// Where the sheet that is open was asked to listen from, if not the page.
   ListeningPlace? _listenFrom;
 
   /// Once the voices are downloaded the player is there, waiting for its play
   /// button, also when the sheet was closed meanwhile.
-  void _filesChanged(VoiceFiles? _, VoiceFiles files) {
-    if (files.isDownloading) _downloads = true;
-    if (!files.isReady || !_downloads) return;
-    _downloads = false;
-    if (!mounted || ref.read(listeningSettingsProvider).service != null) return;
+  void _filesChanged(SpeechModel model, VoiceFiles files) {
+    if (files.isDownloading) _downloads.add(model.id);
+    if (!files.isReady || !_downloads.remove(model.id)) return;
+    if (!mounted) return;
+    final settings = ref.read(listeningSettingsProvider);
+    if (settings.service != null || settings.device.id != model.id) return;
     // A book that a service was reading goes on in the new voice.
     if (_voice.isOn) return _voice.again();
     _turnOn();
@@ -135,11 +137,14 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
   void _turnOn() => unawaited(_listen(from: _listenFrom, plays: false));
 
   Future<void> _showListening({ListeningPlace? from}) async {
-    _files ??= ref.listenManual(
-      voiceFilesProvider,
-      _filesChanged,
-      fireImmediately: true,
-    );
+    _files ??= [
+      for (final model in deviceSpeechModels)
+        ref.listenManual(
+          voiceFilesProvider(model),
+          (_, files) => _filesChanged(model, files),
+          fireImmediately: true,
+        ),
+    ];
     _listenFrom = from;
     await showModalBottomSheet<void>(
       context: context,
@@ -160,8 +165,11 @@ mixin _Listening on ConsumerState<ReaderView> implements UnseenSpeaker {
     _listenFrom = null;
   }
 
-  Future<Pronunciations> get _pronunciations =>
-      Pronunciations.ofBook(ref.read(databaseProvider), widget.bookId);
+  Future<Pronunciations> get _pronunciations => Pronunciations.ofBook(
+    ref.read(databaseProvider),
+    widget.bookId,
+    voice: ref.read(listeningSettingsProvider).ownWords,
+  );
 
   /// Lets the user write out how [word], read in [sentence], sounds. To hear
   /// it the voice has to be there, so without one the sheet comes first.

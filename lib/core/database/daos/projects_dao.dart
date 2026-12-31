@@ -89,6 +89,9 @@ class ProjectsDao extends DatabaseAccessor<AppDatabase>
     await customStatement('DELETE FROM word_readings WHERE project_id = ?', [
       id,
     ]);
+    await customStatement('DELETE FROM voice_readings WHERE project_id = ?', [
+      id,
+    ]);
     await (delete(glossaryEntries)..where((g) => g.projectId.equals(id))).go();
     await (delete(projects)..where((p) => p.id.equals(id))).go();
   }

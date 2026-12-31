@@ -9,7 +9,7 @@ import 'package:flutter/rendering.dart'
     show RenderParagraph, RenderProxyBox, SelectionStatus;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:read_aloud/read_aloud.dart' show splitSentences;
+import 'package:read_aloud/read_aloud.dart' show SpeechModel, splitSentences;
 import 'package:speech_input/speech_input.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 
@@ -24,6 +24,7 @@ import '../../dictation/dictation_providers.dart';
 import '../../dictation/presentation/dictate_button.dart';
 import '../../listening/data/phone_player.dart';
 import '../../listening/domain/book_listening.dart';
+import '../../listening/domain/device_models.dart';
 import '../../listening/domain/listening_text.dart';
 import '../../listening/domain/pronunciations.dart';
 import '../../listening/listening_providers.dart';

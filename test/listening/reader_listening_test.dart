@@ -15,6 +15,7 @@ import 'package:honyakuai/core/providers/settings_provider.dart';
 import 'package:honyakuai/features/ai/domain/services/ai_service.dart';
 import 'package:honyakuai/features/dictation/dictation_providers.dart';
 import 'package:honyakuai/features/listening/data/phone_player.dart';
+import 'package:honyakuai/features/listening/domain/device_models.dart';
 import 'package:honyakuai/features/listening/listening_providers.dart';
 import 'package:honyakuai/features/listening/presentation/listening_bar.dart';
 import 'package:honyakuai/features/reader/presentation/reader_view.dart';
@@ -32,7 +33,7 @@ import '../reader/reader_view_test.dart' show readerDatabase, showBars;
 import 'fake_speech.dart';
 
 class _Files extends VoiceFilesNotifier {
-  _Files(this.missing);
+  _Files(super.model, this.missing);
 
   final int missing;
 
@@ -48,6 +49,7 @@ class _Files extends VoiceFilesNotifier {
 
   /// The download comes to its end.
   void arrive() {
+    ref.read(listeningSettingsProvider.notifier).useOnDevice(model);
     state = VoiceFiles(missing: missing);
     state = const VoiceFiles(missing: 0);
   }
@@ -96,6 +98,7 @@ void main() {
     WidgetTester tester,
     AppDatabase db, {
     int missing = 0,
+    int missingPocket = 322000000,
     List<Override> extra = const [],
   }) async {
     tester.view.physicalSize = const Size(400, 640);
@@ -109,7 +112,10 @@ void main() {
           sharedPreferencesProvider.overrideWithValue(prefs),
           databaseProvider.overrideWithValue(db),
           speechOutputProvider.overrideWithValue(() => speech),
-          voiceFilesProvider.overrideWith(() => _Files(missing)),
+          voiceFilesProvider.overrideWith2(
+            (model) =>
+                _Files(model, model.id == 'pocket' ? missingPocket : missing),
+          ),
           onlineModelsProvider.overrideWith((ref, service) async => _models),
           ...extra,
         ],
@@ -148,6 +154,68 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a beta build has Pocket TTS too, with words of its own', (
+    tester,
+  ) async {
+    betaForTesting = {'pocket'};
+    addTearDown(() => betaForTesting = null);
+    final db = (await tester.runAsync(readerDatabase))!;
+    addTearDown(db.close);
+    await tester.runAsync(
+      () => db.wordReadingsDao.correctCommon('opening', 'ohp-ning'),
+    );
+    await pump(tester, db);
+    await startReading(tester);
+    await settle(tester);
+    expect(speech.spellings, {'opening': 'ohp-ning'});
+    await tester.tap(find.byTooltip('Voice and speed'));
+    await settle(tester);
+
+    // Phonon reads on until the others are there.
+    await tester.tap(find.text('Pocket TTS'));
+    await settle(tester);
+    speech.log.clear();
+    final download = find.text('Download the voices (322 MB)');
+    await tester.ensureVisible(download);
+    await tester.tap(download);
+    await settle(tester);
+    expect(find.text('Downloading the voices, 50%'), findsOneWidget);
+    expect(speech.log, isEmpty);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ReaderView)),
+    );
+    (container.read(voiceFilesProvider(SpeechModel.pocket).notifier) as _Files)
+        .arrive();
+    await settle(tester);
+    expect(speech.log, contains('read anna 1.0'));
+    expect(speech.spellings, isEmpty);
+    expect(find.text('Anna, UK female'), findsOneWidget);
+    expect(find.text('Add your own voice'), findsNothing);
+    expect(find.textContaining('Speed: '), findsNothing);
+
+    // The words come over only when they are asked for.
+    final words = find.text('Pronunciations');
+    await tester.ensureVisible(words);
+    await tester.tap(words);
+    await settle(tester);
+    expect(find.text('ohp-ning'), findsNothing);
+    await tester.tap(find.text('Copy 1 word from the other voices'));
+    await settle(tester);
+    expect(find.text('ohp-ning'), findsOneWidget);
+    expect(find.textContaining('Copy 1 word'), findsNothing);
+    expect(speech.spellings, {'opening': 'ohp-ning'});
+    await tester.pageBack();
+    await settle(tester);
+
+    // Phonon is still there, in the voice it had.
+    await tester.ensureVisible(find.text('Phonon'));
+    await tester.tap(find.text('Phonon'));
+    await settle(tester);
+    expect(speech.log.last, startsWith('read tilly'));
+    expect(find.textContaining('Speed: '), findsOneWidget);
+    await unmount(tester);
+  });
+
   testWidgets('offers the voices before the first use', (tester) async {
     final db = (await tester.runAsync(readerDatabase))!;
     addTearDown(db.close);
@@ -172,7 +240,7 @@ void main() {
       final files =
           ProviderScope.containerOf(
                 tester.element(find.byType(ReaderView)),
-              ).read(voiceFilesProvider.notifier)
+              ).read(voiceFilesProvider(deviceSpeechModel).notifier)
               as _Files;
       await tester.tap(find.text('Download the voices (340 MB)'));
       await settle(tester);

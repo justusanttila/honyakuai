@@ -51,7 +51,7 @@ abstract class SpeechOutput {
   Future<void> close();
 }
 
-/// Phonon's voices, run on the device, or those of a service.
+/// The voices of a model on the device, Phonon or another, or of a service.
 ///
 /// The last ten minutes or so stay in memory, whichever voice read them:
 /// going back is immediate, and a service isn't paid for them twice.
@@ -80,7 +80,7 @@ class VoiceOutput implements SpeechOutput {
   connect;
 
   /// Tests put a voice of their own in the device's place.
-  final Future<SpeechEngine> Function()? openEngine;
+  final Future<SpeechEngine> Function(SpeechModel model)? openEngine;
 
   final _player = SpeechPlayer();
   final _memory = SpeechMemory();
@@ -89,6 +89,9 @@ class VoiceOutput implements SpeechOutput {
   /// That stays the same for as long as they are loaded: after a skip, the
   /// sentence left behind is still being made when the next one is wanted.
   Future<({SpeechEngine engine, SpeechMaker maker})>? _engine;
+
+  /// The model that [_engine] is, or will be, loaded from.
+  SpeechModel? _loaded;
   OnlineSpeech? _online;
   SpeechReader? _reader;
 
@@ -97,13 +100,20 @@ class VoiceOutput implements SpeechOutput {
     ListeningSettings settings, {
     Map<String, String> spellings = const {},
   }) async {
-    SpeechMaker spelled(SpeechMaker maker) =>
-        RespellingMaker(maker, Respellings(spellings));
     final service = settings.service;
+    final device = settings.device;
+    final joined = service != null || device.joinsSyllables;
+    SpeechMaker spelled(SpeechMaker maker) =>
+        RespellingMaker(maker, Respellings(spellings, joined: joined));
     if (service == null) {
       _online?.close();
       _online = null;
-      final opening = _engine ??= _open();
+      // Two of them at once may be more than a phone has memory for.
+      final closing = _engine != null && _loaded?.id != device.id
+          ? _closeEngine()
+          : null;
+      _loaded = device;
+      final opening = _engine ??= _open(device, after: closing);
       try {
         final (engine: _, :maker) = await opening;
         // Closed again meanwhile.
@@ -138,10 +148,14 @@ class VoiceOutput implements SpeechOutput {
     );
   }
 
-  Future<({SpeechEngine engine, SpeechMaker maker})> _open() async {
+  Future<({SpeechEngine engine, SpeechMaker maker})> _open(
+    SpeechModel model, {
+    Future<void>? after,
+  }) async {
+    await after;
     final engine =
-        await (openEngine?.call() ??
-            SpeechEngine.open(deviceSpeechModel, await _store()));
+        await (openEngine?.call(model) ??
+            SpeechEngine.open(model, await _store()));
     return (
       engine: engine,
       maker: _memory.over(engine, name: engine.model.id, oneAtATime: true),

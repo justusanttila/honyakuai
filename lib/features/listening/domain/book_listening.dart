@@ -510,6 +510,7 @@ class BookListening extends ChangeNotifier {
     if (_rateOf != null &&
         was.speed == settings.speed &&
         was.service == settings.service &&
+        was.device.id == settings.device.id &&
         was.voice == settings.voice &&
         was.onlineVoice?.voice.id == settings.onlineVoice?.voice.id) {
       return;
@@ -641,7 +642,7 @@ class BookListening extends ChangeNotifier {
       if (_rateOf != reached.text.chapter) {
         _rateOf = reached.text.chapter;
         _rate = _lettersRead < 1000
-            ? _lettersPerSecond * _chosen.speed
+            ? _lettersPerSecond * _chosen.pace
             : _lettersRead / (_readFor.inMilliseconds / 1000);
       }
       _lettersRead += reached.end - reached.start;

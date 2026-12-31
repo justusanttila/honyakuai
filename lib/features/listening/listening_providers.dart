@@ -72,6 +72,9 @@ class ListeningSettingsNotifier extends Notifier<ListeningSettings> {
     _set(state.copyWith(favorites: state.favorites.difference(others)));
   }
 
+  /// Has [model] make the voice when the device does it.
+  void useOnDevice(SpeechModel model) => _set(state.onDevice(model));
+
   void addOwn(String id, String name) => _set(state.withOwn(id, name));
   void removeOwn(String id) => _set(state.withoutOwn(id));
 
@@ -164,7 +167,7 @@ final onlineModelsProvider =
       retry: (_, _) => null,
     );
 
-/// Whether the voices are on the device, and how their download is doing.
+/// Whether the voices of a model are on the device, and how their download is doing.
 class VoiceFiles {
   const VoiceFiles({this.missing, this.progress, this.error});
 
@@ -179,13 +182,20 @@ class VoiceFiles {
   bool get isDownloading => progress != null;
 }
 
-/// Downloads the voices, going on when the sheet that started it is closed.
+/// Downloads the voices of [model], going on when the sheet that started it is
+/// closed.
 class VoiceFilesNotifier extends Notifier<VoiceFiles> {
+  VoiceFilesNotifier(this.model);
+
+  final SpeechModel model;
+
   @override
   VoiceFiles build() {
     unawaited(look());
-    unawaited(_deleteOld());
-    unawaited(_forgetLost());
+    if (model.id == deviceSpeechModel.id) {
+      unawaited(_deleteOld());
+      unawaited(_forgetLost());
+    }
     return const VoiceFiles();
   }
 
@@ -241,7 +251,7 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
   Future<VoiceFiles> look({String? error}) async {
     VoiceFiles found;
     try {
-      final missing = await (await _store).bytesMissing(deviceSpeechModel);
+      final missing = await (await _store).bytesMissing(model);
       found = VoiceFiles(missing: missing, error: error);
     } catch (e, st) {
       AppLogger().e('Looking for the voices failed', error: e, stackTrace: st);
@@ -252,6 +262,8 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     return state = found;
   }
 
+  /// Downloads what is missing. The voices are then the ones that the device
+  /// reads with, as that is what they were wanted for.
   Future<void> download() async {
     if (state.isDownloading) return;
     final missing = state.missing;
@@ -259,9 +271,10 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     BackgroundWork.instance.hold(this, 'Downloading the voices');
     String? error;
     try {
-      await for (final progress in (await _store).download(deviceSpeechModel)) {
+      await for (final progress in (await _store).download(model)) {
         state = VoiceFiles(missing: missing, progress: progress.fraction);
       }
+      ref.read(listeningSettingsProvider.notifier).useOnDevice(model);
     } on DownloadCancelled {
       // What came is kept for the next time.
     } catch (e, st) {
@@ -274,12 +287,19 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
     await look(error: error);
   }
 
-  Future<void> cancel() async => (await _store).cancel(deviceSpeechModel);
+  Future<void> cancel() async => (await _store).cancel(model);
 
+  /// Deletes them. The usual model takes the place of another one.
   Future<void> delete() async {
     String? error;
+    final settings = ref.read(listeningSettingsProvider);
+    if (settings.device.id == model.id) {
+      ref
+          .read(listeningSettingsProvider.notifier)
+          .useOnDevice(deviceSpeechModel);
+    }
     try {
-      await (await _store).delete(deviceSpeechModel);
+      await (await _store).delete(model);
     } catch (e, st) {
       AppLogger().e('Deleting the voices failed', error: e, stackTrace: st);
       error = 'The voices could not be deleted: $e';
@@ -288,6 +308,7 @@ class VoiceFilesNotifier extends Notifier<VoiceFiles> {
   }
 }
 
-final voiceFilesProvider = NotifierProvider<VoiceFilesNotifier, VoiceFiles>(
-  VoiceFilesNotifier.new,
-);
+final voiceFilesProvider =
+    NotifierProvider.family<VoiceFilesNotifier, VoiceFiles, SpeechModel>(
+      VoiceFilesNotifier.new,
+    );

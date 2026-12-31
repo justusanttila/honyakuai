@@ -911,7 +911,11 @@ The microphone permissions and the plugins are in every build, beta or not.
 translations only: the reader has no button for it in other languages. The
 `read_aloud` package makes the voice, in one of two ways. On the device it is Phonon, compressed (`deviceSpeechModel`);
 `VoiceFilesNotifier` downloads its files (about 93 MB, checked by SHA-256) into `voices/` in the app's support folder,
-shared by accounts and left out of backups. Or a service makes it, OpenRouter
+shared by accounts and left out of backups. A beta build (`ListeningBeta.pocket`)
+can read with Pocket TTS on the device as well (322 MB), chosen in the Listen
+sheet (`ListeningSettings.device`). It takes over once its files are there, each
+model keeps the voice it had, and only one is loaded at a time. It is slower than
+Phonon and has one pace. Or a service makes it, OpenRouter
 or Venice, chosen in the Listen sheet apart from the provider that translates.
 A service uses the key stored for that provider (`getApiKeyFor`), and its
 models, voices and prices come from its public lists (`onlineModelsProvider`).
@@ -961,6 +965,10 @@ Words the voice says wrong are written out by the user as they sound
 (`word_readings`) or for every book (`common_readings`); the series' own comes
 first. It is done in `PronunciationDialog`, from the menu on selected words
 while the voice is on, or from the list behind the Listen sheet, where the AI suggests spellings only when asked.
+Pocket TTS says other words wrong than Phonon does, and needs the syllables of a
+spelling apart (`joinsSyllables`), so it has words of its own
+(`voice_readings`, with the model's id; `ListeningSettings.ownWords`). They
+start empty, and the list has a button that copies those of the other voices.
 `BookListening` looks them up at every start, and `VoiceOutput` puts them round
 the voice (`RespellingMaker`), so the book's text and the places in it stay as
 they are and a changed word is new audio.

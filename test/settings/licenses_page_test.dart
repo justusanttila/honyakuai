@@ -59,7 +59,12 @@ void main() {
     final entries = await LicenseRegistry.licenses.toList();
     expect(
       [for (final e in entries) ...e.packages],
-      ['Honyaku AI', 'Merriweather', 'Phonon (reading aloud)'],
+      [
+        'Honyaku AI',
+        'Merriweather',
+        'Phonon (reading aloud)',
+        'Pocket TTS (reading aloud)',
+      ],
     );
     final own = entries.first.paragraphs.map((p) => p.text).join('\n');
     expect(own, startsWith('Functional Source License, Version 1.1'));
